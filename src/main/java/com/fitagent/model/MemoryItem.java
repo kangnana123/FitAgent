@@ -20,11 +20,6 @@ import java.util.List;
  */
 public class MemoryItem {
     private long id;
-    private long userId;
-    /** 读取所属用户编号。 */
-    public long getUserId() { return userId; }
-    /** 设置所属用户编号。 */
-    public void setUserId(long userId) { this.userId = userId; }
     private String content;
     private double importance;
     private List<Double> embedding;

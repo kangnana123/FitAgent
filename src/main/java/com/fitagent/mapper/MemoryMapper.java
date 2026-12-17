@@ -33,51 +33,50 @@ public class MemoryMapper {
     }
 
     /** 归档单条消息并返回数据库生成的编号和时间。 */
-    public ConversationMessage archive(long user, String role, String content) {
+    public ConversationMessage archive(String role, String content) {
         return db.queryForObject("""
-                INSERT INTO chat_history(user_id, role, content) VALUES (?, ?, ?)
+                INSERT INTO chat_history(role, content) VALUES (?, ?)
                 RETURNING id, role, content, to_char(created_at,'HH24:MI:SS') AS stamp
-                """, this::message, user, role, content);
+                """, this::message, role, content);
     }
 
     /** 按时间正序返回最近的消息编号，供 Redis 窗口校验。 */
-    public List<Long> recentIds(long user, int limit) {
-        return db.queryForList("SELECT id FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT ?",
-                Long.class, user, limit).reversed();
+    public List<Long> recentIds(int limit) {
+        return db.queryForList("SELECT id FROM chat_history ORDER BY id DESC LIMIT ?",
+                Long.class, limit).reversed();
     }
 
     /** 查询最近的聊天记录并恢复对话顺序。 */
-    public List<ConversationMessage> recent(long user, int limit) {
+    public List<ConversationMessage> recent(int limit) {
         return db.query("""
                 SELECT id, role, content, to_char(created_at,'HH24:MI:SS') AS stamp
-                FROM chat_history WHERE user_id=? ORDER BY id DESC LIMIT ?
-                """, this::message, user, limit).reversed();
+                FROM chat_history ORDER BY id DESC LIMIT ?
+                """, this::message, limit).reversed();
     }
 
-    /** 读取指定账号的全部偏好键值。 */
-    public Map<String, String> preferences(long user) {
+    /** 读取全部偏好键值。 */
+    public Map<String, String> preferences() {
         Map<String, String> data = new LinkedHashMap<>();
-        db.query("SELECT preference_key, preference_value FROM preferences WHERE user_id=?",
-                row -> { data.put(row.getString(1), row.getString(2)); }, user);
+        db.query("SELECT preference_key, preference_value FROM preferences",
+                row -> { data.put(row.getString(1), row.getString(2)); });
         return data;
     }
 
-    /** 在同一事务内新增或覆盖当前账号的偏好。 */
+    /** 在同一事务内新增或覆盖偏好。 */
     @Transactional
-    public void savePreferences(long user, Map<String, String> data) {
+    public void savePreferences(Map<String, String> data) {
         data.forEach((key, value) -> db.update("""
-                INSERT INTO preferences(user_id, preference_key, preference_value) VALUES (?, ?, ?)
-                ON CONFLICT(user_id, preference_key) DO UPDATE
+                INSERT INTO preferences(preference_key, preference_value) VALUES (?, ?)
+                ON CONFLICT(preference_key) DO UPDATE
                 SET preference_value=excluded.preference_value, updated_at=CURRENT_TIMESTAMP
-                """, user, key, value));
+                """, key, value));
     }
 
     /** 按编号加载长期记忆并还原向量和标签。 */
-    public List<MemoryItem> load(long user) {
-        return db.query("SELECT * FROM long_term_memory WHERE user_id=? ORDER BY id", (row, index) -> {
+    public List<MemoryItem> load() {
+        return db.query("SELECT * FROM long_term_memory ORDER BY id", (row, index) -> {
             MemoryItem item = new MemoryItem();
             item.setId(row.getLong("id"));
-            item.setUserId(user);
             item.setContent(row.getString("content"));
             item.setImportance(row.getDouble("importance"));
             item.setCategory(row.getString("category"));
@@ -92,7 +91,7 @@ public class MemoryMapper {
                 throw new SQLException("记忆数据解析失败", e);
             }
             return item;
-        }, user);
+        });
     }
 
     /** 将向量或标签编码为 JSON，保留数据库空值。 */
@@ -107,36 +106,36 @@ public class MemoryMapper {
     /** 写入新记忆并返回主键供内存回填。 */
     public long insert(MemoryItem item) {
         return db.queryForObject("""
-                INSERT INTO long_term_memory(user_id, content, importance, embedding, category, tags,
-                    slot_hint, created_at, last_accessed) VALUES (?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?)
+                INSERT INTO long_term_memory(content, importance, embedding, category, tags,
+                    slot_hint, created_at, last_accessed) VALUES (?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?)
                 RETURNING id
-                """, Long.class, item.getUserId(), item.getContent(), item.getImportance(),
+                """, Long.class, item.getContent(), item.getImportance(),
                 encode(item.getEmbedding()), item.getCategory(), encode(item.getTags()), item.getSlotHint(),
                 item.getCreatedAt(), item.getLastAccessed());
     }
 
-    /** 按账号及主键同步已有记忆的内容和元数据。 */
+    /** 按主键同步已有记忆的内容和元数据。 */
     public void update(MemoryItem item) {
         db.update("""
                 UPDATE long_term_memory SET content=?, importance=?, embedding=?::jsonb, category=?,
-                    tags=?::jsonb, slot_hint=?, created_at=?, last_accessed=? WHERE user_id=? AND id=?
+                    tags=?::jsonb, slot_hint=?, created_at=?, last_accessed=? WHERE id=?
                 """, item.getContent(), item.getImportance(), encode(item.getEmbedding()), item.getCategory(),
                 encode(item.getTags()), item.getSlotHint(), item.getCreatedAt(), item.getLastAccessed(),
-                item.getUserId(), item.getId());
+                item.getId());
     }
 
     /** 批量更新本次召回命中的最后访问时间。 */
-    public void touch(long user, List<MemoryItem> hits) {
+    public void touch(List<MemoryItem> hits) {
         if (hits.isEmpty()) return;
-        db.batchUpdate("UPDATE long_term_memory SET last_accessed=? WHERE user_id=? AND id=?",
-                hits.stream().map(i -> new Object[]{i.getLastAccessed(), user, i.getId()}).toList());
+        db.batchUpdate("UPDATE long_term_memory SET last_accessed=? WHERE id=?",
+                hits.stream().map(i -> new Object[]{i.getLastAccessed(), i.getId()}).toList());
     }
 
     /** 在一个事务中删除淘汰项并更新整理后保留的记忆。 */
     @Transactional
-    public void saveConsolidation(long user, List<Long> removed, List<MemoryItem> retained) {
+    public void saveConsolidation(List<Long> removed, List<MemoryItem> retained) {
         for (long id : removed) {
-            db.update("DELETE FROM long_term_memory WHERE user_id=? AND id=?", user, id);
+            db.update("DELETE FROM long_term_memory WHERE id=?", id);
         }
         // 衰减也会改变未合并记录的重要性。
         retained.forEach(this::update);

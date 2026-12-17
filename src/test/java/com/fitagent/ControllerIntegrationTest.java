@@ -19,8 +19,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 @EnabledIfSystemProperty(named = "memory.integration", matches = "true")
-class ControllerIntegrationTest {
+class ControllerIntegrationTest extends MemoryTestSupport {
     @Autowired MockMvc mvc;
+    @Autowired com.fitagent.service.memory.ShortTermMemory history;
 
     /** 验证注册、重复注册、登录和携带会话查询记忆的完整路由。 */
     @Test
@@ -35,9 +36,23 @@ class ControllerIntegrationTest {
         var login = mvc.perform(post("/api/auth/login").contentType(APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andReturn();
         var session = (MockHttpSession) login.getRequest().getSession(false);
+        history.add("user", "共享窗口");
         mvc.perform(get("/api/memory").session(session)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.short_term").isEmpty()).andExpect(jsonPath("$.long_term").isEmpty())
-                .andExpect(jsonPath("$.preference").isEmpty());
+                .andExpect(jsonPath("$.short_term[0].content").value("共享窗口")).andExpect(jsonPath("$.long_term").isEmpty())
+                .andExpect(jsonPath("$.preference").isMap());
+    }
+
+    /** 不同会话均读取同一个短期窗口。 */
+    @Test
+    void sharesHistoryAcrossSessions() throws Exception {
+        history.add("user", "跨会话记录");
+        for (long id : new long[]{1, 2}) {
+            var session = new MockHttpSession();
+            session.setAttribute("userId", id);
+            mvc.perform(get("/api/memory").session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.short_term[0].content").value("跨会话记录"));
+        }
     }
 
     /** 验证聊天与记忆查询都拒绝未登录请求。 */

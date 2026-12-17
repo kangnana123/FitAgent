@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fitagent.service.llm.LlmService;
 import com.fitagent.service.memory.PreferenceKeys;
-import com.fitagent.service.memory.UserMemoryManager;
+import com.fitagent.service.memory.MemoryService;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,19 +20,21 @@ public class MemoryWriter {
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private final ObjectMapper json;
     private final LlmService llm;
+    private final MemoryService memory;
 
     /** 注入分类响应解析器和模型服务。 */
-    public MemoryWriter(ObjectMapper json, LlmService llm) {
+    public MemoryWriter(ObjectMapper json, LlmService llm, MemoryService memory) {
         this.json = json;
         this.llm = llm;
+        this.memory = memory;
     }
 
-    /** 异步分类完整回答，为有效条目生成向量并按账号存储。 */
-    public void writeAfterReply(UserMemoryManager.State state, String answer) {
+    /** 异步分类完整回答，为有效条目生成向量并保存。 */
+    public void writeAfterReply(String answer) {
         executor.execute(() -> {
             try {
                 for (Classified c : classify(answer)) {
-                    state.store(c.content, importanceFor(c.category), llm.embed(c.content),
+                    memory.store(c.content, importanceFor(c.category), llm.embed(c.content),
                             c.category, c.tags, slotHintFor(c.category));
                 }
             } catch (RuntimeException e) {

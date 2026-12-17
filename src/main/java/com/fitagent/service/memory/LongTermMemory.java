@@ -367,7 +367,6 @@ public class LongTermMemory {
         MemoryItem merged = new MemoryItem();
         // 保留位置 i 的主键，位置 j 的记录将在同一事务中删除。
         merged.setId(a.getId());
-        merged.setUserId(a.getUserId());
         merged.setCategory(base.getCategory());
         merged.setSlotHint(base.getSlotHint());
         Set<String> tags = new LinkedHashSet<>(base.getTags());

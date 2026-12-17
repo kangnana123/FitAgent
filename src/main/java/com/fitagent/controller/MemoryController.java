@@ -13,18 +13,18 @@ import java.util.Map;
 public class MemoryController {
     private final MemoryService memory;
 
-    /** 注入当前账号的记忆查询服务。 */
+    /** 注入记忆查询服务。 */
     public MemoryController(MemoryService memory) {
         this.memory = memory;
     }
 
-    /** GET /api/memory，按登录会话查询三层记忆，禁止响应缓存。 */
+    /** GET /api/memory，登录后查询共享的三层记忆，禁止响应缓存。 */
     @GetMapping("/api/memory")
     public ResponseEntity<?> memory(HttpServletRequest request) {
         var session = request.getSession(false);
-        if (session == null || !(session.getAttribute("userId") instanceof Number id)) {
+        if (session == null || !(session.getAttribute("userId") instanceof Number)) {
             return ResponseEntity.status(401).body(Map.of("code", "UNAUTHORIZED", "message", "请先登录"));
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(memory.snapshot(id.longValue()));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(memory.snapshot());
     }
 }

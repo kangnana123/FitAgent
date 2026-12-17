@@ -37,7 +37,7 @@ public class ChatController {
     @PostMapping(value = "/api/chat/stream", consumes = "application/json")
     public ResponseEntity<StreamingResponseBody> stream(@RequestBody JsonNode request, HttpServletRequest httpRequest) {
         var session = httpRequest.getSession(false);
-        if (session == null || !(session.getAttribute("userId") instanceof Number id)) {
+        if (session == null || !(session.getAttribute("userId") instanceof Number)) {
             throw new ChatFailure(401, "UNAUTHORIZED", "请先登录");
         }
         String message = request.path("message").textValue();
@@ -45,10 +45,9 @@ public class ChatController {
             throw new ChatFailure(400, "INVALID_REQUEST", "请输入有效消息");
         }
 
-        long user = id.longValue();
         List<Map<String, String>> messages;
         try {
-            messages = chat.prepare(user, message);
+            messages = chat.prepare(message);
         } catch (RuntimeException failure) {
             throw new ChatFailure(503, "MEMORY_UNAVAILABLE", "聊天记录暂时不可用");
         }
@@ -57,7 +56,7 @@ public class ChatController {
             try {
                 String first = model.next();
                 if (first == null) throw new IOException();
-                StreamingResponseBody body = output -> forward(user, model, first, output);
+                StreamingResponseBody body = output -> forward(model, first, output);
                 return ResponseEntity.ok()
                         .contentType(new MediaType("text", "event-stream", UTF_8))
                         .header("Cache-Control", "no-cache, no-transform")
@@ -73,7 +72,7 @@ public class ChatController {
     }
 
     /** 逐段转发模型输出，仅在正常结束后归档完整回答并发送 done。 */
-    private void forward(long user, ModelStream model, String content, OutputStream output) throws IOException {
+    private void forward(ModelStream model, String content, OutputStream output) throws IOException {
         StringBuilder answer = new StringBuilder();
         try (model) {
             while (content != null) {
@@ -87,7 +86,7 @@ public class ChatController {
                 }
             }
             try {
-                chat.complete(user, answer.toString());
+                chat.complete(answer.toString());
             } catch (RuntimeException failure) {
                 write(output, "error", Map.of("code", "MEMORY_UNAVAILABLE", "message", "回答归档失败"));
                 return;
