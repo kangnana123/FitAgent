@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
+import Chat from './Chat.vue'
+
+const chatting = ref(false)
+
+function expired() {
+  chatting.value = false
+  signedIn.value = ''
+  error.value = '请先登录'
+}
+
 const registering = ref(false)
 const username = ref('')
 const password = ref('')
@@ -57,11 +67,13 @@ async function submit() {
 </script>
 
 <template>
-  <main>
+  <main :class="{ chatting }">
     <strong><span>◢</span> FitAgent</strong>
-    <section v-if="signedIn">
-      <h1>登录成功</h1>
-      <p>欢迎回来，{{ signedIn }}</p>
+    <Chat v-if="chatting" @back="chatting = false" @expired="expired" />
+    <section v-else-if="signedIn">
+      <h1>欢迎回来，{{ signedIn }}</h1>
+      <button @click="chatting = true">正常对话<small>单轮提问，实时查看回答 →</small></button>
+      <button disabled>健身视频分析<small>暂未开放</small></button>
     </section>
     <form v-else @submit.prevent="submit">
       <h1>{{ registering ? '创建账号' : '登录' }}</h1>
@@ -102,4 +114,8 @@ button[type=button] { background: transparent; color: #126148; font-size: 14px; 
 button:hover { opacity: .85; }
 button:disabled { opacity: .6; cursor: wait; }
 [role=alert] { color: #ae2e25; }
+main.chatting { width: min(100%, 760px); padding: 24px; }
+section button { padding: 22px; text-align: left; border-radius: 16px; }
+section small { display: block; margin-top: 8px; font-weight: normal; }
+section button:disabled { background: #edf4ef; color: #142f27; cursor: default; }
 </style>

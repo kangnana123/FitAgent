@@ -14,5 +14,28 @@ services:
       retries: 20
     volumes:
       - pgdata:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDIS_USER: ${FITAGENT_REDIS_USERNAME:?}
+      REDISCLI_AUTH: ${FITAGENT_REDIS_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${FITAGENT_REDIS_PORT}:6379"
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        printf 'user default off\nuser %s on >%s ~fitagent:* +@all\n' "$$REDIS_USER" "$$REDISCLI_AUTH" > /tmp/users.acl
+        chown redis:redis /tmp/users.acl
+        exec docker-entrypoint.sh redis-server --appendonly yes --aclfile /tmp/users.acl
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli --user "$$REDIS_USER" ping | grep -q PONG']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redisdata:/data
 volumes:
+  redisdata:
   pgdata:
