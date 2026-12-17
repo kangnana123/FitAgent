@@ -1,16 +1,17 @@
 package com.fitagent.service.memory;
 
 import com.fitagent.config.MemoryConfig;
-import com.fitagent.service.chat.promptctx.source.RecallSource;
 import com.fitagent.mapper.MemoryMapper;
 import com.fitagent.model.MemoryItem;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class MemoryService {
+    private static final Set<String> CHAT_CATEGORIES = Set.of("episodic", "fact", "general");
     private final ShortTermMemory history;
     private final MemoryMapper memoryMapper;
     private final MemoryConfig config;
@@ -66,15 +67,20 @@ public class MemoryService {
     public synchronized List<String> recall(String query, List<Double> vector) {
         var hits = memory().recall(query, Integer.MAX_VALUE, vector);
         memoryMapper.touch(hits);
-        return RecallSource.select(hits, profile, config.topK());
+        return hits.stream()
+                .filter(item -> CHAT_CATEGORIES.contains(item.getCategory()))
+                .map(profile::recallableContent)
+                .filter(content -> !content.isBlank())
+                .limit(config.topK())
+                .toList();
     }
 
     /** 去重并持久化分类条目，达到触发计数时整理记忆。 */
     public synchronized void store(String content, double importance, List<Double> vector,
-                                   String category, List<String> tags, String slot) {
+                                   String category, List<String> tags) {
         try {
             var ltm = memory();
-            boolean added = ltm.storeClassified(content, importance, vector, category, tags, slot);
+            boolean added = ltm.storeClassified(content, importance, vector, category, tags);
             MemoryItem item = ltm.lastStored();
             if (added) ltm.syncLastItemPGID(memoryMapper.insert(item));
             else memoryMapper.update(item);

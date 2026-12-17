@@ -47,8 +47,8 @@ class MemoryIntegrationTest extends MemoryTestSupport {
         var state = new MemoryService(history, memoryMapper, config);
         state.savePreferences(Map.of("运动偏好", "跑步"));
         state.savePreferences(Map.of("运动偏好", "羽毛球"));
-        state.store("场馆周一闭馆", .5, null, "general", List.of("场馆"), null);
-        state.store("场馆周一闭馆", .8, null, "general", List.of("开放时间"), null);
+        state.store("场馆周一闭馆", .5, null, "general", List.of("场馆"));
+        state.store("场馆周一闭馆", .8, null, "general", List.of("开放时间"));
         var restored = new MemoryService(history, memoryMapper, config);
         assertThat(restored.profile().getData()).containsEntry("运动偏好", "羽毛球");
         assertThat(restored.items()).hasSize(1);

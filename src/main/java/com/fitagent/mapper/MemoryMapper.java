@@ -80,7 +80,6 @@ public class MemoryMapper {
             item.setContent(row.getString("content"));
             item.setImportance(row.getDouble("importance"));
             item.setCategory(row.getString("category"));
-            item.setSlotHint(row.getString("slot_hint"));
             item.setCreatedAt(row.getTimestamp("created_at").toLocalDateTime());
             item.setLastAccessed(row.getTimestamp("last_accessed").toLocalDateTime());
             try {
@@ -107,10 +106,10 @@ public class MemoryMapper {
     public long insert(MemoryItem item) {
         return db.queryForObject("""
                 INSERT INTO long_term_memory(content, importance, embedding, category, tags,
-                    slot_hint, created_at, last_accessed) VALUES (?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?)
+                    created_at, last_accessed) VALUES (?, ?, ?::jsonb, ?, ?::jsonb, ?, ?)
                 RETURNING id
                 """, Long.class, item.getContent(), item.getImportance(),
-                encode(item.getEmbedding()), item.getCategory(), encode(item.getTags()), item.getSlotHint(),
+                encode(item.getEmbedding()), item.getCategory(), encode(item.getTags()),
                 item.getCreatedAt(), item.getLastAccessed());
     }
 
@@ -118,9 +117,9 @@ public class MemoryMapper {
     public void update(MemoryItem item) {
         db.update("""
                 UPDATE long_term_memory SET content=?, importance=?, embedding=?::jsonb, category=?,
-                    tags=?::jsonb, slot_hint=?, created_at=?, last_accessed=? WHERE id=?
+                    tags=?::jsonb, created_at=?, last_accessed=? WHERE id=?
                 """, item.getContent(), item.getImportance(), encode(item.getEmbedding()), item.getCategory(),
-                encode(item.getTags()), item.getSlotHint(), item.getCreatedAt(), item.getLastAccessed(),
+                encode(item.getTags()), item.getCreatedAt(), item.getLastAccessed(),
                 item.getId());
     }
 

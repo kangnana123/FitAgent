@@ -91,14 +91,15 @@ class ChatStreamIntegrationTest extends MemoryTestSupport {
     /** 验证三层上下文注入并且完整回答只归档一次。 */
     @Test
     void injectsThreeLayersAndArchivesOneCompleteReply() throws Exception {
-        memory.savePreferences(Map.of("运动偏好", "羽毛球"));
-        memory.store("场馆周一闭馆", .5, null, "general", List.of(), null);
+        memory.savePreferences(Map.of("运动偏好", "羽毛球", "备注", "长".repeat(410)));
+        memory.store("场馆周一闭馆", .5, null, "general", List.of());
         history.add("user", "上轮问题");
         history.add("assistant", "上轮回答");
         assertThat(stream(true)).contains("event: delta", "event: done").doesNotContain("event: error");
         var messages = sent.path("messages");
         assertThat(messages.size()).isEqualTo(4);
-        assertThat(messages.get(0).path("content").asText()).contains("羽毛球", "场馆周一闭馆");
+        assertThat(messages.get(0).path("content").asText()).contains("羽毛球", "场馆周一闭馆", "长".repeat(410))
+                .doesNotContain("综合分=", "重要性=");
         assertThat(messages.get(2).path("content").asText()).isEqualTo("上轮回答");
         assertThat(messages.get(3).path("content").asText()).isEqualTo("场馆周一闭馆");
         assertThat(memoryMapper.recent(10)).hasSize(4);

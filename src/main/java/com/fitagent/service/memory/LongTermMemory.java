@@ -41,20 +41,20 @@ public class LongTermMemory {
 
     /** 按默认分类写入长期记忆。 */
     public boolean store(String content, double importance, List<Double> embedding) {
-        return storeClassified(content, importance, embedding, "general", null, null);
+        return storeClassified(content, importance, embedding, "general", null);
     }
 
     /**
-     * 存入带分类/标签/槽位提示的长期记忆。
+     * 存入带分类/标签的长期记忆。
      *
      * <p>对应 Go domain/memory/longterm.LongTermMemory.StoreClassified。
      * 复用 {@link #store(String, double, List)} 的 dedup 逻辑，但额外把
-     * category/tags/slotHint 写到 MemoryItem 上，便于后续 {@link #recallByFilter} 召回。</p>
+     * category/tags 写到 MemoryItem 上，便于后续 {@link #recallByFilter} 召回。</p>
      *
      * @return true=新增；false=被去重合并（更新了已有项的 importance）
      */
     public boolean storeClassified(String content, double importance, List<Double> embedding,
-                                   String category, List<String> tags, String slotHint) {
+                                   String category, List<String> tags) {
         // Dedup check（沿用原 store 行为）
         if (consolidationCfg != null && !items.isEmpty()) {
             for (MemoryItem item : items) {
@@ -79,9 +79,6 @@ public class LongTermMemory {
                             }
                             item.setTags(merged);
                         }
-                        if (slotHint != null && !slotHint.isEmpty() && (item.getSlotHint() == null || item.getSlotHint().isEmpty())) {
-                            item.setSlotHint(slotHint);
-                        }
                         item.setLastAccessed(LocalDateTime.now());
                         lastStored = item;
                         return false;
@@ -94,7 +91,6 @@ public class LongTermMemory {
         MemoryItem item = new MemoryItem(nextId++, content, importance, embedding);
         item.setCategory(category);
         item.setTags(tags == null ? new ArrayList<>() : new ArrayList<>(tags));
-        item.setSlotHint(slotHint);
         items.add(item);
         lastStored = item;
         storeCount++;
@@ -368,7 +364,6 @@ public class LongTermMemory {
         // 保留位置 i 的主键，位置 j 的记录将在同一事务中删除。
         merged.setId(a.getId());
         merged.setCategory(base.getCategory());
-        merged.setSlotHint(base.getSlotHint());
         Set<String> tags = new LinkedHashSet<>(base.getTags());
         tags.addAll(other.getTags());
         merged.setTags(new ArrayList<>(tags));

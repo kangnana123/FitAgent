@@ -35,7 +35,7 @@ public class MemoryWriter {
             try {
                 for (Classified c : classify(answer)) {
                     memory.store(c.content, importanceFor(c.category), llm.embed(c.content),
-                            c.category, c.tags, slotHintFor(c.category));
+                            c.category, c.tags);
                 }
             } catch (RuntimeException e) {
                 log.warn("长期记忆写入失败");
@@ -102,15 +102,6 @@ public class MemoryWriter {
             case "policy" -> 0.8;
             case "tool_failure" -> 0.6;
             default -> 0.5;
-        };
-    }
-
-    /** 把 category 映射到 SlotKind 名（用于 promptctx 装配器优先填到对应槽位）。 */
-    private static String slotHintFor(String category) {
-        return switch (category) {
-            case "policy" -> "Constraints";
-            case "tool_failure" -> "ToolState";
-            default -> null;
         };
     }
 

@@ -46,9 +46,9 @@ class MemoryTest {
     /** 验证向量合并后主键及分类标签正确保留。 */
     @Test
     void mergesSimilarVectorsAndRetainsDatabaseIdentity() {
-        memory.storeClassified("A", .5, List.of(1., 0.), "general", List.of("a"), null);
+        memory.storeClassified("A", .5, List.of(1., 0.), "general", List.of("a"));
         memory.syncLastItemPGID(11);
-        memory.storeClassified("B", .8, List.of(.9, .4359), "policy", List.of("b"), "Constraints");
+        memory.storeClassified("B", .8, List.of(.9, .4359), "policy", List.of("b"));
         memory.syncLastItemPGID(12);
         assertThat(memory.consolidate().deleteFromDB).containsExactly(12L);
         var merged = memory.getItems().getFirst();

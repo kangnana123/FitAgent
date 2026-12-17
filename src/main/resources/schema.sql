@@ -26,7 +26,6 @@ CREATE TABLE IF NOT EXISTS long_term_memory (
     embedding jsonb,
     category varchar(32) NOT NULL,
     tags jsonb NOT NULL,
-    slot_hint varchar(64),
     created_at timestamp NOT NULL,
     last_accessed timestamp NOT NULL
 );

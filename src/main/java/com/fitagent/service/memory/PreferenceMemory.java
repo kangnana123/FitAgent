@@ -29,6 +29,7 @@ public class PreferenceMemory {
     public String buildContext() {
         if (data.isEmpty()) return "";
         String items = data.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
                 .map(e -> e.getKey() + ": " + e.getValue())
                 .collect(Collectors.joining("\n"));
         return "【用户偏好】\n" + items;

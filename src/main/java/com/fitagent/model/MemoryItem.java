@@ -12,7 +12,6 @@ import java.util.List;
  * <ul>
  *   <li>{@code category} —— 主类别；旧数据可含 identity / preference，默认 general</li>
  *   <li>{@code tags} —— 自由标签</li>
- *   <li>{@code slotHint} —— 提示装配器把这条记忆优先填到哪个 SlotKind</li>
  * </ul>
  *
  * <p>构造函数 {@code MemoryItem(int, String, double, List)} 保持向后兼容，
@@ -31,8 +30,6 @@ public class MemoryItem {
     private String category = "general";
     /** 自由标签 */
     private List<String> tags = new ArrayList<>();
-    /** SlotKind 提示，可为空 */
-    private String slotHint;
 
     /** 创建空条目供数据库恢复。 */
     public MemoryItem() {}
@@ -79,8 +76,4 @@ public class MemoryItem {
     public List<String> getTags() { return tags; }
     /** 设置关联标签。 */
     public void setTags(List<String> tags) { this.tags = tags == null ? new ArrayList<>() : tags; }
-    /** 读取上下文槽位提示。 */
-    public String getSlotHint() { return slotHint; }
-    /** 设置上下文槽位提示。 */
-    public void setSlotHint(String slotHint) { this.slotHint = slotHint; }
 }
