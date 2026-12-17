@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/fitagent}
+    username: ${DB_USER:fitagent}
+    password: ${DB_PASSWORD}
+  sql.init.mode: always
+  jackson.deserialization.fail-on-trailing-tokens: true
+server:
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        path: /
+        http-only: true
+        same-site: lax
+---
+spring.config.activate.on-profile: prod
+server.servlet.session.cookie.secure: true

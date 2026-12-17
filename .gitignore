@@ -5,3 +5,7 @@
 .env.*
 !.env.example
 *.log
+
+target/
+node_modules/
+dist/
