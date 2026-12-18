@@ -30,8 +30,8 @@ public class ChatApplicationService {
     }
 
     /** 模型正常结束后保存完整回答，并异步提取长期记忆。 */
-    public void complete(String answer) {
+    public void complete(String query, String answer) {
         history.add("assistant", answer);
-        writer.writeAfterReply(answer);
+        writer.writeAfterReply(query, answer);
     }
 }

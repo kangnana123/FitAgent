@@ -4,7 +4,7 @@
 
 本机 Spring Boot 从项目根目录的 `.env` 读取 `DB_USER` 和 `DB_PASSWORD`，Docker Compose 使用独立的 `POSTGRES_ADMIN_PASSWORD`。当前数据卷中已创建普通账号 root，使用新数据卷时需另行创建该账号并授权。该文件不提交到 Git。已有数据库卷的密码不会随文件修改而自动更新。
 
-1. 在项目根目录执行 `docker compose up -d --wait postgres redis`，启动 PostgreSQL 和 Redis。
+1. 在项目根目录执行 `docker compose up -d --wait postgres redis minio`，启动 PostgreSQL、Redis 和 MinIO。
 2. 在 IDEA 中选择 JDK 21，以项目根目录为工作目录，直接运行 `FitAgentApplication`。使用默认配置即可，无需手动填写环境变量。若已有 FitAgent 实例，请先停止该实例。
 3. 在 IDEA 的 `frontend/package.json` 中点击 dev 旁的运行按钮，打开 [登录页](http://127.0.0.1:5173/)。前端使用 Node.js 22.12+，将 /api 请求代理至 127.0.0.1:8081。
 
@@ -22,4 +22,36 @@ Redis List 使用 `fitagent:memory:short`，不设过期时间。默认只保留
 
 新数据库由应用启动时建表。旧版多账号数据库需先停止旧后端，以表所有者身份执行一次 `src/main/resources/migrations/single-memory.sql`。若存在多个账号的记忆，迁移会中止。新库无需执行。当前开发数据库已完成初始化。使用不同账号建表时，应用账号需有聊天记录的读写权限、偏好的读写和更新权限、长期记忆的读写、更新和删除权限。
 
+已有长期记忆表需由表所有者执行一次 `src/main/resources/migrations/memory-decay.sql`。旧记录保留当前权重，从迁移时刻开始计算后续衰减。新提取的长期记忆只保存用户原文片段，使用 `source:user` 标签标记来源。
+
 模型配置见 AGENTS.md。未配置向量模型时使用词频余弦相似度。Redis 连接与记忆参数均从根目录 .env 读取。
+
+
+## 视频分片上传
+
+登录后打开「健身视频分析」，选择或拖入不超过 2 GB 的视频。暂停或断网后可继续上传。刷新后需重新登录并选择同一文件，浏览器会计算内容指纹，再向服务端查询缺失分片。浏览器需要 localhost、127.0.0.1 或 HTTPS 才能计算指纹。请允许本地存储以保留续传凭据。页面目前提供上传和保存功能，尚未接入 AI 分析。
+
+根目录 `.env` 还需配置以下变量。配置变更后重启相应的 Docker 服务和后端。
+
+| 变量 | 用途 |
+| --- | --- |
+| `FITAGENT_MINIO_IMAGE` | 可执行 `server /data` 的 MinIO 镜像，本机使用 DOVideo-AI 已构建的 `dovideo-minio:local-20251015` |
+| `FITAGENT_MINIO_PORT`、`FITAGENT_MINIO_ENDPOINT` | 本地映射端口和后端使用的完整地址，两者端口须一致 |
+| `FITAGENT_MINIO_CONSOLE_PORT` | MinIO 控制台端口，仅绑定本机。浏览器打开 http://127.0.0.1:19001 并使用 MinIO 账号登录。 |
+| `FITAGENT_MINIO_USER`、`FITAGENT_MINIO_SECRET` | MinIO 账号和至少 8 位的密钥，只写入本地配置 |
+| `FITAGENT_MINIO_BUCKET` | 专用私有桶名称，首次写入时自动创建 |
+| `FITAGENT_FFPROBE` | 后端主机的 ffprobe 可执行文件路径 |
+
+应用启动时通过 `schema.sql` 创建视频表，也可单独执行 `src/main/resources/migrations/video-upload.sql`。已有数据库若由不同角色创建用户表，表所有者需先执行 `GRANT REFERENCES (id) ON app_user TO root;`。Redis 的 ACL 由 Compose 配置，旧容器需执行上面的启动命令以应用权限。
+
+分片大小为 5 MB，最多并发 3 片。每次成功写入后续期 24 小时。服务每 30 秒检查待清理的任务，完成和放弃后回收分片，过期任务首次检查在创建 25 小时后。合并时后端临时目录需能容纳每个正在合并的完整视频，MinIO 也需为分片和成品同时预留空间。
+
+### 上传验证
+
+在 frontend 目录执行 `npm ci`、`npm test`、`npm run typecheck` 和 `npm run build`。在根目录使用 JDK 21 和运行中的中间件执行以下命令。小视频测试需要大小在 5 MiB 到 10 MiB 之间的有效 MP4。可选的大视频测试额外传入 `-Dvideo.large=文件路径 -DargLine=-Xmx256m`，文件大小需在 1 至 2 GiB 之间。
+
+```sh
+mkdir -p target
+ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -t 4 -c:v libx264 -preset ultrafast -crf 15 target/upload-fixture.mp4
+mvn test -Dvideo.integration=true -Dvideo.fixture=target/upload-fixture.mp4
+```

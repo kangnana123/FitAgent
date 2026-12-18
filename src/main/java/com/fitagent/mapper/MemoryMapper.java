@@ -81,6 +81,7 @@ public class MemoryMapper {
             item.setImportance(row.getDouble("importance"));
             item.setCategory(row.getString("category"));
             item.setCreatedAt(row.getTimestamp("created_at").toLocalDateTime());
+            item.setLastDecayedAt(row.getTimestamp("last_decayed_at").toLocalDateTime());
             item.setLastAccessed(row.getTimestamp("last_accessed").toLocalDateTime());
             try {
                 String embedding = row.getString("embedding");
@@ -106,20 +107,20 @@ public class MemoryMapper {
     public long insert(MemoryItem item) {
         return db.queryForObject("""
                 INSERT INTO long_term_memory(content, importance, embedding, category, tags,
-                    created_at, last_accessed) VALUES (?, ?, ?::jsonb, ?, ?::jsonb, ?, ?)
+                    created_at, last_accessed, last_decayed_at) VALUES (?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?)
                 RETURNING id
                 """, Long.class, item.getContent(), item.getImportance(),
                 encode(item.getEmbedding()), item.getCategory(), encode(item.getTags()),
-                item.getCreatedAt(), item.getLastAccessed());
+                item.getCreatedAt(), item.getLastAccessed(), item.getLastDecayedAt());
     }
 
     /** 按主键同步已有记忆的内容和元数据。 */
     public void update(MemoryItem item) {
         db.update("""
                 UPDATE long_term_memory SET content=?, importance=?, embedding=?::jsonb, category=?,
-                    tags=?::jsonb, created_at=?, last_accessed=? WHERE id=?
+                    tags=?::jsonb, created_at=?, last_accessed=?, last_decayed_at=? WHERE id=?
                 """, item.getContent(), item.getImportance(), encode(item.getEmbedding()), item.getCategory(),
-                encode(item.getTags()), item.getCreatedAt(), item.getLastAccessed(),
+                encode(item.getTags()), item.getCreatedAt(), item.getLastAccessed(), item.getLastDecayedAt(),
                 item.getId());
     }
 

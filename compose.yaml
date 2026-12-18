@@ -26,7 +26,7 @@ services:
       - -ec
       - |
         umask 077
-        printf 'user default off\nuser %s on >%s ~fitagent:* +@all\n' "$$REDIS_USER" "$$REDISCLI_AUTH" > /tmp/users.acl
+        printf 'user default off\nuser %s on >%s ~fitagent:* ~upload:chunked:* ~*lock:upload:state:* &*lock:upload:state:* +@all\n' "$$REDIS_USER" "$$REDISCLI_AUTH" > /tmp/users.acl
         chown redis:redis /tmp/users.acl
         exec docker-entrypoint.sh redis-server --appendonly yes --aclfile /tmp/users.acl
     healthcheck:
@@ -36,6 +36,18 @@ services:
       retries: 20
     volumes:
       - redisdata:/data
+  minio:
+    image: ${FITAGENT_MINIO_IMAGE:?}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${FITAGENT_MINIO_USER:?}
+      MINIO_ROOT_PASSWORD: ${FITAGENT_MINIO_SECRET:?}
+    ports:
+      - "127.0.0.1:${FITAGENT_MINIO_PORT}:9000"
+      - "127.0.0.1:${FITAGENT_MINIO_CONSOLE_PORT:?}:9001"
+    volumes:
+      - miniodata:/data
 volumes:
+  miniodata:
   redisdata:
   pgdata:

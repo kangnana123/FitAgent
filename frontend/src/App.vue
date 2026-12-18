@@ -2,10 +2,15 @@
 import { ref } from 'vue'
 
 import Chat from './Chat.vue'
+import VideoUpload from './VideoUpload.vue'
+
+const uploading = ref(false)
+const userId = ref(0)
 
 const chatting = ref(false)
 
 function expired() {
+  uploading.value = false
   chatting.value = false
   signedIn.value = ''
   error.value = '请先登录'
@@ -56,6 +61,7 @@ async function submit() {
       switchMode()
       notice.value = '注册成功，请输入密码登录'
     } else {
+      userId.value = data.id
       signedIn.value = data.username
     }
   } catch {
@@ -70,10 +76,11 @@ async function submit() {
   <main :class="{ chatting }">
     <strong><span>◢</span> FitAgent</strong>
     <Chat v-if="chatting" @back="chatting = false" @expired="expired" />
+    <VideoUpload v-else-if="uploading" :user-id="userId" @back="uploading = false" @expired="expired" />
     <section v-else-if="signedIn">
       <h1>欢迎回来，{{ signedIn }}</h1>
       <button @click="chatting = true">正常对话<small>单轮提问，实时查看回答 →</small></button>
-      <button disabled>健身视频分析<small>暂未开放</small></button>
+      <button @click="uploading = true">健身视频分析<small>上传训练视频，支持断点续传 →</small></button>
     </section>
     <form v-else @submit.prevent="submit">
       <h1>{{ registering ? '创建账号' : '登录' }}</h1>

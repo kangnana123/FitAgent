@@ -25,6 +25,7 @@ public class MemoryItem {
     private double score;
     private LocalDateTime createdAt;
     private LocalDateTime lastAccessed;
+    private LocalDateTime lastDecayedAt;
 
     /** 主类别，默认 general。 */
     private String category = "general";
@@ -63,6 +64,10 @@ public class MemoryItem {
     public LocalDateTime getCreatedAt() { return createdAt; }
     /** 设置创建时间。 */
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    /** 首次衰减从创建时间开始计算。 */
+    public LocalDateTime getLastDecayedAt() { return lastDecayedAt == null ? createdAt : lastDecayedAt; }
+    /** 记录重要性已结算到的时间。 */
+    public void setLastDecayedAt(LocalDateTime time) { this.lastDecayedAt = time; }
     /** 读取最后访问时间。 */
     public LocalDateTime getLastAccessed() { return lastAccessed; }
     /** 设置最后访问时间。 */

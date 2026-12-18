@@ -105,7 +105,7 @@ class ChatStreamIntegrationTest extends MemoryTestSupport {
         assertThat(memoryMapper.recent(10)).hasSize(4);
         assertThat(memoryMapper.recent(1).getFirst().content()).isEqualTo("周一闭馆");
         verify(preferences).submit("场馆周一闭馆");
-        verify(writer).writeAfterReply("周一闭馆");
+        verify(writer).writeAfterReply("场馆周一闭馆", "周一闭馆");
     }
 
     /** 验证中途断流时不保存残缺回答。 */

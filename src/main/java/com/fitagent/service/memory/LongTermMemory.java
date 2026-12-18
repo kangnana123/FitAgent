@@ -65,6 +65,7 @@ public class LongTermMemory {
                     if (sim >= consolidationCfg.dedupThreshold()) {
                         if (importance > item.getImportance()) {
                             item.setImportance(importance);
+                            item.setLastDecayedAt(LocalDateTime.now());
                         }
                         // 命中重复时若分类更具体（非 general），允许覆盖
                         if (category != null && !category.isEmpty()
@@ -246,11 +247,16 @@ public class LongTermMemory {
         }
 
         // Phase 1: Decay
+        LocalDateTime now = LocalDateTime.now();
         for (int i = 0; i < items.size(); i++) {
             if (archived.contains(i)) continue;
             MemoryItem item = items.get(i);
-            double days = ChronoUnit.HOURS.between(item.getCreatedAt(), LocalDateTime.now()) / 24.0;
-            item.setImportance(item.getImportance() * Math.pow(consolidationCfg.decayRate(), days));
+            LocalDateTime start = item.getLastDecayedAt();
+            long hours = ChronoUnit.HOURS.between(start, now);
+            if (hours <= 0) continue;
+            item.setImportance(item.getImportance() * Math.pow(consolidationCfg.decayRate(), hours / 24.0));
+            // 保留不足一小时的余量，避免频繁整理时漏算。
+            item.setLastDecayedAt(start.plusHours(hours));
         }
 
         // Phase 2: Dedup + Merge
@@ -370,6 +376,7 @@ public class LongTermMemory {
         merged.setImportance(Math.max(base.getImportance(), other.getImportance()));
         merged.setEmbedding(base.getEmbedding());
         merged.setCreatedAt(base.getCreatedAt());
+        merged.setLastDecayedAt(base.getLastDecayedAt());
         merged.setLastAccessed(LocalDateTime.now());
 
         if (!base.getContent().contains(other.getContent()) && !other.getContent().contains(base.getContent())) {

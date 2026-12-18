@@ -7,11 +7,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 @Service
 public class MemoryService {
-    private static final Set<String> CHAT_CATEGORIES = Set.of("episodic", "fact", "general");
     private final ShortTermMemory history;
     private final MemoryMapper memoryMapper;
     private final MemoryConfig config;
@@ -68,7 +66,6 @@ public class MemoryService {
         var hits = memory().recall(query, Integer.MAX_VALUE, vector);
         memoryMapper.touch(hits);
         return hits.stream()
-                .filter(item -> CHAT_CATEGORIES.contains(item.getCategory()))
                 .map(profile::recallableContent)
                 .filter(content -> !content.isBlank())
                 .limit(config.topK())

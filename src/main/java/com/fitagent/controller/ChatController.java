@@ -56,7 +56,7 @@ public class ChatController {
             try {
                 String first = model.next();
                 if (first == null) throw new IOException();
-                StreamingResponseBody body = output -> forward(model, first, output);
+                StreamingResponseBody body = output -> forward(model, first, output, message);
                 return ResponseEntity.ok()
                         .contentType(new MediaType("text", "event-stream", UTF_8))
                         .header("Cache-Control", "no-cache, no-transform")
@@ -72,7 +72,7 @@ public class ChatController {
     }
 
     /** 逐段转发模型输出，仅在正常结束后归档完整回答并发送 done。 */
-    private void forward(ModelStream model, String content, OutputStream output) throws IOException {
+    private void forward(ModelStream model, String content, OutputStream output, String query) throws IOException {
         StringBuilder answer = new StringBuilder();
         try (model) {
             while (content != null) {
@@ -86,7 +86,7 @@ public class ChatController {
                 }
             }
             try {
-                chat.complete(answer.toString());
+                chat.complete(query, answer.toString());
             } catch (RuntimeException failure) {
                 write(output, "error", Map.of("code", "MEMORY_UNAVAILABLE", "message", "回答归档失败"));
                 return;
