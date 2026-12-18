@@ -16,7 +16,7 @@ public final class ModelStream implements AutoCloseable {
     private final BufferedReader reader;
 
     /** 发起模型流式请求并检查上游 HTTP 状态。 */
-    ModelStream(ObjectMapper json, LlmConfig config, List<Map<String, String>> messages) throws IOException {
+    ModelStream(ObjectMapper json, LlmConfig config, List<?> messages) throws IOException {
         if (config.apiKey.isBlank()) throw new IOException();
         this.json = json;
         connection = (HttpURLConnection) config.url.toURL().openConnection();

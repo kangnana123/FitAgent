@@ -1,0 +1,1 @@
+结合训练组、动作卡片和首尾精细图，比较前后动作。中文返回 {"summary":"概述","moments":[{"timestamp":12.5,"observation":"表现","evidence":"依据","suggestion":"建议"}]}。时间用组内真实秒数。无可靠证据则 moments 为空。严禁推测缺失数值、诊断或照抄参考资料。仅引用实测数据，斜拍角度为近似值，slowing_pct 是向心耗时变化，非杠速。

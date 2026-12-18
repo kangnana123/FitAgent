@@ -1,0 +1,11 @@
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+minio>=7.2,<8
+ultralytics-opencv-headless==8.4.245
+scipy>=1.14,<2
+torch==2.6.0
+torchvision==0.21.0
+opencv-python-headless==4.11.0.86
+numpy==1.26.4
+httpx>=0.27,<1
+python-dotenv>=1,<2

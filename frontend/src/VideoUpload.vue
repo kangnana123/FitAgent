@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FitnessAnalysis from './FitnessAnalysis.vue'
 import { formatBytes, formatDurationText } from './chunkUpload'
 import { useVideoUpload } from './useVideoUpload'
 
@@ -52,6 +53,7 @@ function pick(event: Event) {
         <button v-if="resumable" type="button" @click="abandon">放弃上传</button>
       </template>
     </template>
+    <FitnessAnalysis v-if="result || !file" :user-id="userId" :media-id="result?.id" />
     <button type="button" :disabled="busy" @click="emit('back')">返回首页</button>
   </div>
 </template>
