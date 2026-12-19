@@ -49,6 +49,10 @@ public class FitnessAlgorithmService {
     /** 统一检查响应，不传播上游错误正文。 */
     private JsonNode send(HttpRequest request) throws Exception {
         var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() >= 400 && response.statusCode() < 500
+                && response.statusCode() != 408 && response.statusCode() != 429) {
+            throw new FitnessWorkflow.Failure("视频或分析参数无效", true);
+        }
         if (response.statusCode() != 200) throw new IOException("algorithm " + response.statusCode());
         return json.readTree(response.body());
     }

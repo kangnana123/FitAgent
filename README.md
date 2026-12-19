@@ -4,11 +4,32 @@
 
 本机 Spring Boot 从项目根目录的 `.env` 读取 `DB_USER` 和 `DB_PASSWORD`，Docker Compose 使用独立的 `POSTGRES_ADMIN_PASSWORD`。当前数据卷中已创建普通账号 root，使用新数据卷时需另行创建该账号并授权。该文件不提交到 Git。已有数据库卷的密码不会随文件修改而自动更新。
 
-1. 在项目根目录执行 `docker compose up -d --wait postgres redis minio`，启动 PostgreSQL、Redis 和 MinIO。
+1. 在项目根目录执行 `docker compose up -d postgres redis minio namesrv broker`，启动 PostgreSQL、Redis、MinIO 和 RocketMQ。用 `docker compose logs broker` 确认出现 `boot success`。
 2. 在 IDEA 中选择 JDK 21，以项目根目录为工作目录，直接运行 `FitAgentApplication`。使用默认配置即可，无需手动填写环境变量。若已有 FitAgent 实例，请先停止该实例。
 3. 在 IDEA 的 `frontend/package.json` 中点击 dev 旁的运行按钮，打开 [登录页](http://127.0.0.1:5173/)。前端使用 Node.js 22.12+，将 /api 请求代理至 127.0.0.1:8081。
 
 应用启动时自动建表。注册成功后需单独登录。登录成功页仅展示本次登录结果，刷新页面会回到表单。服务端会话保存 userId，闲置 30 分钟或重启服务后失效。
+
+## 健身视频分析队列
+
+本地开发在根目录 `.env` 中配置以下参数。消费者并发沿用 `FITAGENT_FITNESS_MAX_CONCURRENCY`，消费超时以分钟计。Redis 的 ACL 需要允许 `lock:fitness:` 相关键及通知频道，Compose 已包含该配置。
+
+```dotenv
+FITAGENT_MQ_IMAGE=apache/rocketmq:5.3.1
+FITAGENT_MQ_HOST=127.0.0.1
+FITAGENT_MQ_NAMESRV_PORT=19876
+FITAGENT_MQ_BROKER_PORT=10911
+FITAGENT_MQ_TOPIC=FitAgentFitness
+FITAGENT_MQ_DEAD_TOPIC=FitAgentFitnessDead
+FITAGENT_MQ_PRODUCER=FitAgentFitnessProducer
+FITAGENT_MQ_CONSUMER=FitAgentFitnessConsumer
+FITAGENT_MQ_SEND_TIMEOUT_MS=5000
+FITAGENT_MQ_CONSUME_TIMEOUT_MIN=120
+```
+
+仅在用户点击分析时投递任务。同一用户的相同 MD5 复用活动任务或成功报告。临时错误最多执行三次，最终失败后尝试发送死信副本。单实例启动时会将未完成任务标为失败，需要用户手动重试。
+
+停止其他后端实例后，使用 `mvn -Dfitness.mq.integration=true -Dtest=FitnessMqIntegrationTest test` 验证真实消息收发。该测试模拟视频分析，不调用模型。
 
 ## 部署
 

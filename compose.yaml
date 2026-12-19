@@ -1,4 +1,37 @@
 services:
+  namesrv:
+    image: ${FITAGENT_MQ_IMAGE:?}
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx128m -Xmn64m"
+    ports:
+      - "${FITAGENT_MQ_HOST:?}:${FITAGENT_MQ_NAMESRV_PORT:?}:9876"
+  mq-init:
+    image: ${FITAGENT_MQ_IMAGE:?}
+    user: "0"
+    command: ["chown", "rocketmq", "/home/rocketmq/store"]
+    volumes:
+      - mqdata:/home/rocketmq/store
+  broker:
+    image: ${FITAGENT_MQ_IMAGE:?}
+    depends_on:
+      namesrv:
+        condition: service_started
+      mq-init:
+        condition: service_completed_successfully
+    environment:
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn128m -XX:MaxDirectMemorySize=256m"
+    command:
+      - sh
+      - -c
+      - |
+        echo 'brokerIP1=${FITAGENT_MQ_HOST:?}' > /tmp/fitness.conf
+        echo 'listenPort=${FITAGENT_MQ_BROKER_PORT:?}' >> /tmp/fitness.conf
+        exec sh mqbroker -n namesrv:9876 -c /tmp/fitness.conf
+    ports:
+      - "${FITAGENT_MQ_HOST:?}:${FITAGENT_MQ_BROKER_PORT:?}:${FITAGENT_MQ_BROKER_PORT:?}"
+    volumes:
+      - mqdata:/home/rocketmq/store
   postgres:
     image: postgres:17-alpine
     environment:
@@ -26,7 +59,7 @@ services:
       - -ec
       - |
         umask 077
-        printf 'user default off\nuser %s on >%s ~fitagent:* ~upload:chunked:* ~*lock:upload:state:* &*lock:upload:state:* +@all\n' "$$REDIS_USER" "$$REDISCLI_AUTH" > /tmp/users.acl
+        printf 'user default off\nuser %s on >%s ~fitagent:* ~upload:chunked:* ~*lock:upload:state:* &*lock:upload:state:* ~*lock:fitness:* &*lock:fitness:* +@all\n' "$$REDIS_USER" "$$REDISCLI_AUTH" > /tmp/users.acl
         chown redis:redis /tmp/users.acl
         exec docker-entrypoint.sh redis-server --appendonly yes --aclfile /tmp/users.acl
     healthcheck:
@@ -51,3 +84,4 @@ volumes:
   miniodata:
   redisdata:
   pgdata:
+  mqdata:

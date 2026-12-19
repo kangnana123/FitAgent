@@ -27,6 +27,11 @@ server:
         path: /
         http-only: true
         same-site: lax
+rocketmq:
+  name-server: ${FITAGENT_MQ_HOST}:${FITAGENT_MQ_NAMESRV_PORT}
+  producer:
+    group: ${FITAGENT_MQ_PRODUCER}
+    send-message-timeout: ${FITAGENT_MQ_SEND_TIMEOUT_MS}
 ---
 spring.config.activate.on-profile: prod
 server.servlet.session.cookie.secure: true

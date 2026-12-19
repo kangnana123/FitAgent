@@ -46,6 +46,16 @@ public class FitnessWorkflow {
         return JsonNodeFactory.instance.objectNode();
     }
 
+    static class Failure extends RuntimeException {
+        final boolean permanent;
+
+        /** 仅传递可展示的错误信息。 */
+        Failure(String message, boolean permanent) {
+            super(message);
+            this.permanent = permanent;
+        }
+    }
+
     /** 按固定顺序执行各阶段，失败后只允许重新开始。 */
     public void run(long id, String key) {
         var ctx = new Context(id, object().put("taskId", id).put("objectKey", key),
@@ -55,12 +65,11 @@ public class FitnessWorkflow {
             tasks.stage(id, "PROBE", "读取视频信息", 5);
             var meta = api.call("video/probe", ctx.source, object());
             double duration = meta.path("duration").asDouble();
-            if (!Double.isFinite(duration) || duration <= 0) throw new IOException();
+            if (!Double.isFinite(duration) || duration <= 0) throw new Failure("视频时长无效", true);
             failure = "抽帧或动作识别失败，请检查算法服务及视觉模型";
             recognize(ctx, duration);
             if (ctx.sets.isEmpty()) {
-                tasks.fail(id, "未识别到训练动作，请检查视频内容和拍摄角度");
-                return;
+                throw new Failure("未识别到训练动作，请检查视频内容和拍摄角度", true);
             }
             failure = "精细抽帧或次数识别失败";
             count(ctx);
@@ -81,7 +90,8 @@ public class FitnessWorkflow {
             save(ctx, meta);
         } catch (Exception ex) {
             LoggerFactory.getLogger(getClass()).warn("分析任务 {} 失败 {}", id, ex.getClass().getSimpleName());
-            tasks.fail(id, failure);
+            if (ex instanceof Failure known) throw known;
+            throw new Failure(failure, false);
         } finally {
             try {
                 api.cleanup(id);
