@@ -24,6 +24,17 @@ FITAGENT_LLM_READ_TIMEOUT_MS=60000
 FITAGENT_LLM_API_KEY=
 ```
 
+### AI 请求令牌桶配置
+
+聊天、视频分析新建任务及手动重试共用用户桶和全局桶。根目录 `.env` 中的容量和每分钟补充量均为正整数，修改后重启后端生效。Redis 在最后一次扣减 120 秒后回收空闲桶，新桶初始为满桶。
+
+```dotenv
+FITAGENT_AI_RATE_LIMIT_USER_CAPACITY=5
+FITAGENT_AI_RATE_LIMIT_USER_PER_MINUTE=5
+FITAGENT_AI_RATE_LIMIT_GLOBAL_CAPACITY=30
+FITAGENT_AI_RATE_LIMIT_GLOBAL_PER_MINUTE=30
+```
+
 ### 记忆向量模型配置
 
 根目录 .env 中配置完整的 OpenAI 兼容 embeddings 接口地址、模型名和毫秒超时。地址或模型为空时使用词频余弦召回。密钥仅在本地填写，不带 Bearer 前缀。修改后重启后端。

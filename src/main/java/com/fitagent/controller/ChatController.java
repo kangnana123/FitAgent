@@ -2,6 +2,7 @@ package com.fitagent.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fitagent.service.chat.ChatApplicationService;
+import com.fitagent.service.llm.AiRateLimitService;
 import com.fitagent.service.llm.LlmService;
 import com.fitagent.service.llm.ModelStream;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,19 +26,21 @@ public class ChatController {
     private final ObjectMapper json;
     private final LlmService llm;
     private final ChatApplicationService chat;
+    private final AiRateLimitService limits;
 
-    /** 注入 JSON 编码器、模型服务和聊天业务服务。 */
-    public ChatController(ObjectMapper json, LlmService llm, ChatApplicationService chat) {
+    /** 注入 JSON 编码器、模型服务、聊天业务服务和共享限流服务。 */
+    public ChatController(ObjectMapper json, LlmService llm, ChatApplicationService chat, AiRateLimitService limits) {
         this.json = json;
         this.llm = llm;
         this.chat = chat;
+        this.limits = limits;
     }
 
     /** POST /api/chat/stream，接收 Chat.vue 的 send() 请求，校验会话和消息后建立 SSE 响应。 */
     @PostMapping(value = "/api/chat/stream", consumes = "application/json")
     public ResponseEntity<StreamingResponseBody> stream(@RequestBody JsonNode request, HttpServletRequest httpRequest) {
         var session = httpRequest.getSession(false);
-        if (session == null || !(session.getAttribute("userId") instanceof Number)) {
+        if (session == null || !(session.getAttribute("userId") instanceof Number userId)) {
             throw new ChatFailure(401, "UNAUTHORIZED", "请先登录");
         }
         String message = request.path("message").textValue();
@@ -45,6 +48,7 @@ public class ChatController {
             throw new ChatFailure(400, "INVALID_REQUEST", "请输入有效消息");
         }
 
+        limits.requireQuota(userId.longValue());
         List<Map<String, String>> messages;
         try {
             messages = chat.prepare(message);

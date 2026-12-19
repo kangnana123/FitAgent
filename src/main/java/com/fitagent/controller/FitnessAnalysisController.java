@@ -31,6 +31,24 @@ public class FitnessAnalysisController {
         return service.start(user(userId), request.mediaId());
     }
 
+    /** 暂停当前分析。 */
+    @PostMapping("/{id}/pause")
+    public Task pause(@SessionAttribute(required=false) Number userId, @PathVariable long id) {
+        return service.pause(user(userId), id);
+    }
+
+    /** 继续已暂停的分析。 */
+    @PostMapping("/{id}/resume")
+    public Task resume(@SessionAttribute(required=false) Number userId, @PathVariable long id) {
+        return service.resume(user(userId), id, false);
+    }
+
+    /** 手动重试临时故障耗尽的任务。 */
+    @PostMapping("/{id}/retry")
+    public Task retry(@SessionAttribute(required=false) Number userId, @PathVariable long id) {
+        return service.resume(user(userId), id, true);
+    }
+
     /** 查询指定视频的最近任务。 */
     @GetMapping("/latest")
     public ResponseEntity<Task> latest(@SessionAttribute(required=false) Number userId, @RequestParam long mediaId) {

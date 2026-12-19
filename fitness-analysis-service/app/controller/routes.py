@@ -71,6 +71,18 @@ def measure(req: Measurement):
         return {"sets": [video.measure(path, group) for group in req.sets]}
 
 
+class Prune(BaseModel):
+    keep: set[str]
+
+
+@router.post("/api/v1/tasks/{task}/prune", dependencies=[Depends(authorize)])
+def prune(req: Prune, task: int = Path(gt=0)):
+    """Release local video and sheets not needed by the saved checkpoint."""
+    with lock:
+        storage.cleanup(task, req.keep)
+    return {"deleted": True}
+
+
 @router.delete("/api/v1/tasks/{task}", dependencies=[Depends(authorize)])
 def cleanup(task: int = Path(gt=0)):
     """Release temporary objects after success or failure."""

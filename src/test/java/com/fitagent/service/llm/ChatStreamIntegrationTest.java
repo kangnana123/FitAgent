@@ -81,7 +81,7 @@ class ChatStreamIntegrationTest extends MemoryTestSupport {
         var chat = new ChatApplicationService(history, preferences, writer,
                 new ChatContextBuilder(mock(LlmService.class), memory));
         var llm = new LlmService(json, local, "", "", "", config.connectTimeoutMs, config.readTimeoutMs);
-        var controller = new ChatController(json, llm, chat);
+        var controller = new ChatController(json, llm, chat, mock(AiRateLimitService.class));
         var body = controller.stream(json.createObjectNode().put("message", "场馆周一闭馆"), request).getBody();
         var output = new ByteArrayOutputStream();
         body.writeTo(output);

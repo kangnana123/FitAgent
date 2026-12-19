@@ -55,12 +55,18 @@ public class FitnessLlmService {
     public ObjectNode review(ObjectNode group, List<String> images) throws Exception {
         var card = cards.get(group.path("exercise").asText());
         return ask("review", group + "\n动作卡片：" + card, images,
-                r -> r.path("summary").isTextual() && r.path("moments").isArray()
-                        && r.path("moments").valueStream().allMatch(m -> m.path("timestamp").isNumber()
-                        && m.path("timestamp").asDouble() >= group.path("start").asDouble()
-                        && m.path("timestamp").asDouble() <= group.path("end").asDouble()
-                        && m.path("observation").isTextual() && m.path("suggestion").isTextual()
-                        && m.path("evidence").isTextual()));
+                r -> validReview(group, r));
+    }
+
+    /** 模型返回和恢复存档时使用相同的点评结构与时间范围。 */
+    static boolean validReview(JsonNode group, JsonNode review) {
+        return review.path("summary").isTextual() && !review.path("summary").asText().isBlank()
+                && review.path("moments").isArray()
+                && review.path("moments").valueStream().allMatch(m -> m.path("timestamp").isNumber()
+                && m.path("timestamp").asDouble() >= group.path("start").asDouble()
+                && m.path("timestamp").asDouble() <= group.path("end").asDouble()
+                && m.path("observation").isTextual() && m.path("suggestion").isTextual()
+                && m.path("evidence").isTextual());
     }
 
     /** 限制拼图来源，结构不合法时重试一次。 */

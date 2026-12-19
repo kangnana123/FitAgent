@@ -42,6 +42,17 @@ public class MinioMapper {
         }
     }
 
+    /** 仅在对象确实不存在时判定存档失效，网络异常交给重试。 */
+    public boolean exists(String key) throws Exception {
+        try {
+            client.statObject(StatObjectArgs.builder().bucket(bucket).object(key).build());
+            return true;
+        } catch (io.minio.errors.ErrorResponseException ex) {
+            if ("NoSuchKey".equals(ex.errorResponse().code())) return false;
+            throw ex;
+        }
+    }
+
     /** 幂等删除临时对象。 */
     public void remove(String key) throws Exception {
         client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build());

@@ -1,6 +1,7 @@
 package com.fitagent.service.fitness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.*;
 import com.fitagent.mapper.*;
 import org.slf4j.LoggerFactory;
@@ -56,48 +57,170 @@ public class FitnessWorkflow {
         }
     }
 
-    /** 按固定顺序执行各阶段，失败后只允许重新开始。 */
-    public void run(long id, String key) {
-        var ctx = new Context(id, object().put("taskId", id).put("objectKey", key),
-                JsonNodeFactory.instance.arrayNode(), new HashMap<>());
-        String failure = "无法读取视频，请检查视频或算法服务";
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private enum Node {
+        PROBE("读取视频信息", 5), RECOGNIZE("提取全局画面", 15), COUNT("精细抽帧并统计动作次数", 45),
+        MOTION_MEASURE("提取人体姿态并计算运动指标", 70), REVIEW("结合动作库评估训练表现", 85),
+        REPORT("生成中文报告", 95);
+
+        final String label;
+        final int progress;
+
+        /** 定义每个可恢复节点的展示信息。 */
+        Node(String label, int progress) {
+            this.label = label;
+            this.progress = progress;
+        }
+    }
+
+    private record Snapshot(Node nextNode, JsonNode meta, ArrayNode sets, Map<String,List<String>> sheets) {}
+
+    /** 校验快照结构与帧图归属，损坏时禁止从错误节点继续。 */
+    private Snapshot restore(long id) throws Exception {
+        Snapshot saved = snapshot(id);
+        for (var keys : saved.sheets.values()) {
+            for (String key : keys) {
+                if (!files.exists(key)) throw new Failure("关键帧已失效，请重新分析", true);
+            }
+        }
+        return saved;
+    }
+
+    /** 执行和清理共用已提交快照的解析逻辑，解析失败时不推断文件是否可删。 */
+    private Snapshot snapshot(long id) {
+        String raw = tasks.checkpoint(id);
+        if (raw == null) return new Snapshot(Node.PROBE, null, JSON.createArrayNode(), new HashMap<>());
         try {
-            tasks.stage(id, "PROBE", "读取视频信息", 5);
-            var meta = api.call("video/probe", ctx.source, object());
-            double duration = meta.path("duration").asDouble();
-            if (!Double.isFinite(duration) || duration <= 0) throw new Failure("视频时长无效", true);
-            failure = "抽帧或动作识别失败，请检查算法服务及视觉模型";
-            recognize(ctx, duration);
-            if (ctx.sets.isEmpty()) {
-                throw new Failure("未识别到训练动作，请检查视频内容和拍摄角度", true);
+            Snapshot saved = JSON.readValue(raw, Snapshot.class);
+            Node node = saved.nextNode;
+            double duration = saved.meta.path("duration").asDouble();
+            if (!saved.meta.path("duration").isNumber() || !(duration > 0) || !Double.isFinite(duration)
+                    || node == null || node == Node.PROBE
+                    || saved.sheets == null || !validSets(saved.sets, 0, duration)
+                    || (node == Node.RECOGNIZE) != saved.sets.isEmpty()) throw new IOException();
+            var ids = new HashSet<String>();
+            var needed = new HashMap<String,List<String>>();
+            for (var group : saved.sets) {
+                String groupId = group.path("id").textValue();
+                if (groupId == null || groupId.isBlank() || !ids.add(groupId)) throw new IOException();
+                if (node == Node.COUNT) continue;
+                if (!validReps(group)) throw new IOException();
+                if (node == Node.MOTION_MEASURE || node == Node.REVIEW) {
+                    var keys = saved.sheets.get(groupId);
+                    if (keys == null || keys.isEmpty()) throw new IOException();
+                    var selected = reviewSheets(keys);
+                    for (String key : selected) {
+                        if (!validKey(id, key)) throw new IOException();
+                    }
+                    needed.put(groupId, selected);
+                }
+                if ((node == Node.REVIEW || node == Node.REPORT)
+                        && !validMeasurement(group, group.path("measurement"))) throw new IOException();
+                if (node == Node.REPORT && !validSavedReview(group)) throw new IOException();
             }
-            failure = "精细抽帧或次数识别失败";
-            count(ctx);
-            failure = "姿态检测失败，请检查算法服务和模型权重";
-            tasks.stage(id, "MOTION_MEASURE", "提取人体姿态并计算运动指标", 70);
-            for (var item : ctx.sets) {
-                var group = (ObjectNode) item;
-                var response = api.call("fitness/measure", ctx.source, object().set("sets", JsonNodeFactory.instance.arrayNode().add(group)));
-                var metrics = response.at("/sets/0");
-                if (!metrics.path("id").equals(group.path("id"))) throw new IOException();
-                group.set("measurement", metrics);
+            return new Snapshot(node, saved.meta, saved.sets, needed);
+        } catch (IOException | RuntimeException invalid) {
+            throw new Failure("存档损坏，请重新分析", true);
+        }
+    }
+
+    /** 仅显式 null 表示次数未知，缺字段或负数不代表未知。 */
+    private static boolean validReps(JsonNode group) {
+        var reps = group.path("repsSeen");
+        return reps.isNull() || reps.isInt() && reps.asInt() >= 0;
+    }
+
+    /** 确认量化结果属于当前组，且计数与测量状态一致。 */
+    private static boolean validMeasurement(JsonNode group, JsonNode metrics) {
+        var n = metrics.path("n");
+        return metrics.path("id").equals(group.path("id")) && metrics.path("measured").isBoolean()
+                && n.isInt() && n.asInt() >= 0 && metrics.path("measured").asBoolean() == (n.asInt() > 0);
+    }
+
+    /** 已保存的点评还须包含写入时绑定的训练组和动作。 */
+    private static boolean validSavedReview(JsonNode group) {
+        var review = group.path("review");
+        return FitnessLlmService.validReview(group, review)
+                && review.path("moments").valueStream().allMatch(m -> group.path("id").equals(m.path("setId"))
+                && group.path("exercise").equals(m.path("exercise")));
+    }
+
+    /** 限制算法输出和存档引用的图片路径。 */
+    private static boolean validKey(long id, String key) {
+        return key != null && key.matches("fitness/tmp/" + id + "/[a-f0-9-]+[.]jpg");
+    }
+
+    /** 计次使用所有拼图，点评只需要首尾各两张，兼容旧版全量存档。 */
+    private static List<String> reviewSheets(List<String> keys) {
+        return keys.size() <= 4 ? keys :
+                List.of(keys.getFirst(), keys.get(1), keys.get(keys.size()-2), keys.getLast());
+    }
+
+    /** 统一执行节点，成功后才推进快照，暂停或临时中断保留帧图。 */
+    public void run(long id, String key) {
+        String failure = "恢复分析任务失败";
+        try {
+            Snapshot saved = restore(id);
+            var ctx = new Context(id, object().put("taskId", id).put("objectKey", key), saved.sets, saved.sheets);
+            JsonNode meta = saved.meta;
+            for (Node node : Node.values()) {
+                if (node.ordinal() < saved.nextNode.ordinal()) continue;
+                String stage = node == Node.RECOGNIZE ? "FRAMES" : node.name();
+                if (!tasks.stage(id, stage, node.label, node.progress)) return;
+                failure = node.label + "失败";
+                switch (node) {
+                    case PROBE -> {
+                        meta = api.call("video/probe", ctx.source, object());
+                        double duration = meta.path("duration").asDouble();
+                        if (!Double.isFinite(duration) || duration <= 0) throw new Failure("视频时长无效", true);
+                    }
+                    case RECOGNIZE -> {
+                        recognize(ctx, meta.path("duration").asDouble());
+                        if (ctx.sets.isEmpty()) throw new Failure("未识别到训练动作，请检查视频内容和拍摄角度", true);
+                    }
+                    case COUNT -> count(ctx);
+                    case MOTION_MEASURE -> measure(ctx);
+                    case REVIEW -> {
+                        for (var item : ctx.sets) review(ctx, (ObjectNode) item);
+                        ctx.sheets.clear();
+                    }
+                    case REPORT -> {
+                        if (save(ctx, meta)) cleanup(id);
+                        return;
+                    }
+                }
+                Node next = Node.values()[node.ordinal() + 1];
+                String json = JSON.writeValueAsString(new Snapshot(next, meta, ctx.sets, ctx.sheets));
+                if (!tasks.saveCheckpoint(id, json, next.progress)) return;
             }
-            failure = "动作评估失败，请稍后重试";
-            tasks.stage(id, "REVIEW", "结合动作库评估训练表现", 85);
-            for (var item : ctx.sets) review(ctx, (ObjectNode) item);
-            failure = "报告生成或保存失败，请稍后重试";
-            tasks.stage(id, "REPORT", "生成中文报告", 95);
-            save(ctx, meta);
         } catch (Exception ex) {
             LoggerFactory.getLogger(getClass()).warn("分析任务 {} 失败 {}", id, ex.getClass().getSimpleName());
             if (ex instanceof Failure known) throw known;
             throw new Failure(failure, false);
-        } finally {
-            try {
-                api.cleanup(id);
-            } catch (Exception ex) {
-                LoggerFactory.getLogger(getClass()).warn("任务 {} 临时资源清理失败", id);
-            }
+        }
+    }
+
+    /** 持锁清理本地视频和多余拼图，暂停及手动重试依赖的帧必须保留。 */
+    void cleanup(long id) {
+        try {
+            var keep = snapshot(id).sheets.values().stream().flatMap(List::stream).toList();
+            if (keep.isEmpty()) api.cleanup(id);
+            else api.call("tasks/" + id + "/prune", object(), object().set("keep", JSON.valueToTree(keep)));
+            tasks.cleaned(id);
+        } catch (Exception ex) {
+            LoggerFactory.getLogger(getClass()).warn("任务 {} 临时资源清理失败", id);
+        }
+    }
+
+    /** 整组姿态检测全部完成后才允许保存。 */
+    private void measure(Context ctx) throws Exception {
+        for (var item : ctx.sets) {
+            var group = (ObjectNode) item;
+            var response = api.call("fitness/measure", ctx.source, object().set("sets", JsonNodeFactory.instance.arrayNode().add(group)));
+            var metrics = response.at("/sets/0");
+            if (!validMeasurement(group, metrics)) throw new IOException();
+            group.set("measurement", metrics);
         }
     }
 
@@ -108,7 +231,7 @@ public class FitnessWorkflow {
         var keys = new ArrayList<String>();
         for (var sheet : result.path("sheets")) {
             String key = sheet.path("objectKey").asText();
-            if (!key.matches("fitness/tmp/" + ctx.id + "/[a-f0-9-]+[.]jpg")) throw new IOException();
+            if (!validKey(ctx.id, key)) throw new IOException();
             keys.add(key);
         }
         if (keys.isEmpty()) throw new IOException();
@@ -117,7 +240,6 @@ public class FitnessWorkflow {
 
     /** 先全局抽帧，再按窗口识别并合并跨窗口连续训练组。 */
     private void recognize(Context ctx, double duration) throws Exception {
-        tasks.stage(ctx.id, "FRAMES", "提取全局画面", 15);
         Map<Double,List<String>> batches = new LinkedHashMap<>();
         double span = interval * 64;
         for (double t = 0; t < duration; t += span) {
@@ -159,22 +281,20 @@ public class FitnessWorkflow {
 
     /** 每组使用精细图计次，任一批次无法确认则整组计数标为未知。 */
     private void count(Context ctx) throws Exception {
-        tasks.stage(ctx.id, "COUNT", "精细抽帧并统计动作次数", 45);
         for (var item : ctx.sets) {
             var group = (ObjectNode) item;
             var all = new ArrayList<String>();
-            ctx.sheets.put(group.path("id").asText(), all);
             double end = group.path("end").asDouble();
             int count = 0;
             boolean known = true;
             for (double t = group.path("start").asDouble(); t < end; t += zoom * 64) {
                 var images = frames(ctx, t, Math.min(end, t + zoom * 64), zoom);
                 all.addAll(images);
-                var reps = model.ask("reps", group.toString(), images,
-                        n -> n.path("repsSeen").isNull() || n.path("repsSeen").isInt() && n.path("repsSeen").asInt() >= 0);
+                var reps = model.ask("reps", group.toString(), images, FitnessWorkflow::validReps);
                 known &= !reps.path("repsSeen").isNull();
-                count += reps.path("repsSeen").asInt();
+                count = Math.addExact(count, reps.path("repsSeen").asInt());
             }
+            ctx.sheets.put(group.path("id").asText(), reviewSheets(all));
             if (known) group.put("repsSeen", count);
             else group.putNull("repsSeen");
         }
@@ -183,8 +303,7 @@ public class FitnessWorkflow {
     /** 对比首尾动作并将每条证据绑定到所属训练组。 */
     private void review(Context ctx, ObjectNode group) throws Exception {
         var keys = ctx.sheets.get(group.path("id").asText());
-        var review = model.review(group, keys.size() <= 4 ? keys :
-                List.of(keys.getFirst(), keys.get(1), keys.get(keys.size()-2), keys.getLast()));
+        var review = model.review(group, keys);
         for (var moment : review.path("moments")) {
             ((ObjectNode) moment).set("setId", group.path("id"));
             ((ObjectNode) moment).set("exercise", group.path("exercise"));
@@ -192,8 +311,8 @@ public class FitnessWorkflow {
         group.set("review", review);
     }
 
-    /** 保存终态前先写文件，数据库提交失败时清理孤立报告。 */
-    private void save(Context ctx, JsonNode meta) throws Exception {
+    /** 固定对象键允许重试覆盖。提交结果不确定时保留报告，仅确认写入成功才清理临时文件。 */
+    private boolean save(Context ctx, JsonNode meta) throws Exception {
         var summaries = new ArrayList<String>();
         ctx.sets.forEach(s -> summaries.add(s.path("name").asText() + s.at("/review/summary").asText()));
         var result = model.ask("report", summaries.toString(), List.of(),
@@ -203,11 +322,6 @@ public class FitnessWorkflow {
         byte[] data = FitnessReport.render(result).getBytes(UTF_8);
         String key = reportKey(ctx.id);
         files.put(key, new ByteArrayInputStream(data), data.length);
-        try {
-            tasks.finish(ctx.id, result.toString(), key);
-        } catch (RuntimeException e) {
-            files.remove(key);
-            throw e;
-        }
+        return tasks.finish(ctx.id, result.toString(), key);
     }
 }

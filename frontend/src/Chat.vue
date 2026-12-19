@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { quotaNotice } from './aiQuota'
 
 const emit = defineEmits(['back', 'expired'])
 const draft = ref('')
@@ -67,6 +68,13 @@ async function send() {
     })
     if (response.status === 401) return emit('expired')
     if (!response.ok) {
+      const notice = await quotaNotice(response)
+      if (notice) {
+        turn.error = notice
+        if (!draft.value) draft.value = turn.question
+        scrollDown()
+        return
+      }
       turn.error = (await response.json()).message || '发送失败，请稍后重试'
       return
     }

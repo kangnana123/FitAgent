@@ -5,7 +5,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "vue-tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/chunkUpload.test.js"
+    "test": "node --experimental-strip-types --test src/*.test.js"
   },
   "dependencies": {
     "vue": "^3.5.0"

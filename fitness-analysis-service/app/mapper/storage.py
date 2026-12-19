@@ -22,8 +22,12 @@ def source(task, key):
     return path
 
 
-def cleanup(task):
-    """Remove only this task's cached video and sheets."""
-    shutil.rmtree(root / str(task), ignore_errors=True)
+def cleanup(task, keep=()):
+    """Remove the cached video and only this task's unreferenced sheets."""
+    try:
+        shutil.rmtree(root / str(task))
+    except FileNotFoundError:
+        pass
     for obj in client.list_objects(bucket, prefix=f"fitness/tmp/{task}/", recursive=True):
-        client.remove_object(bucket, obj.object_name)
+        if obj.object_name not in keep:
+            client.remove_object(bucket, obj.object_name)

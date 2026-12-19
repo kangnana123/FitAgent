@@ -1,5 +1,7 @@
 """Run inside the fitagent conda environment with unittest."""
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -9,10 +11,32 @@ from fastapi.testclient import TestClient
 
 from app.algorithm import library, reps
 from app.main import app
+from app.mapper import storage
 from app.service.video import measure
 
 
 class FitnessTest(TestCase):
+    @patch("app.mapper.storage.client")
+    def test_prune_checkpoint(self, client):
+        """Drop the cache and unused sheets while preserving the checkpoint and other tasks."""
+        keep = "fitness/tmp/7/a.jpg"
+        unused = "fitness/tmp/7/b.jpg"
+        client.list_objects.return_value = [SimpleNamespace(object_name=k) for k in (keep, unused)]
+        with TemporaryDirectory() as folder, patch.object(storage, "root", Path(folder)):
+            for task in ("7", "8"):
+                (storage.root / task).mkdir()
+                (storage.root / task / "cached").touch()
+            api = TestClient(app)
+            api.headers["X-Fitness-Token"] = os.environ["FITAGENT_FITNESS_SERVICE_TOKEN"]
+            result = api.post("/api/v1/tasks/7/prune", json={"keep": [keep]})
+            self.assertEqual(result.status_code, 200)
+            self.assertFalse((storage.root / "7").exists())
+            self.assertTrue((storage.root / "8" / "cached").exists())
+            client.list_objects.assert_called_once_with(storage.bucket, prefix="fitness/tmp/7/", recursive=True)
+            client.remove_object.assert_called_once_with(storage.bucket, unused)
+            storage.cleanup(7)
+            client.remove_object.assert_any_call(storage.bucket, keep)
+
     def test_validation(self):
         """Reject unscoped object paths before accessing MinIO."""
         client = TestClient(app)

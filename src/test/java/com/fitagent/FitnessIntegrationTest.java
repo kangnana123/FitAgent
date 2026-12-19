@@ -2,6 +2,7 @@ package com.fitagent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fitagent.mapper.*;
+import com.fitagent.service.fitness.FitnessAnalysisConsumer;
 import com.fitagent.service.llm.LlmService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -22,7 +23,11 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "fitagent.rate-limit.namespace=fitagent:test:${random.uuid}",
+        "FITAGENT_MQ_TOPIC=FitnessVideoTestQueue",
+        "FITAGENT_MQ_CONSUMER=FitnessVideoTestConsumer"
+})
 @AutoConfigureMockMvc
 @EnabledIfSystemProperty(named = "fitness.integration", matches = "true")
 class FitnessIntegrationTest {
@@ -33,6 +38,7 @@ class FitnessIntegrationTest {
     @Autowired MediaMapper media;
     @Autowired MinioMapper files;
     @Autowired FitnessAnalysisMapper tasks;
+    @Autowired FitnessAnalysisConsumer consumer;
     @Autowired ObjectMapper json;
     @MockitoBean LlmService model;
 
@@ -45,13 +51,19 @@ class FitnessIntegrationTest {
         String username = "fitness-test-" + UUID.randomUUID();
         long user = db.queryForObject("INSERT INTO app_user(username,password_hash) VALUES (?,?) RETURNING id",
                 Long.class, username, "disabled");
+        var counting = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
         try (var input = Files.newInputStream(path)) {
             files.put(key, input, Files.size(path));
             long video = media.save(user, "sample.mp4", key, Files.size(path), "0".repeat(32)).id();
             assertThat(tasks.find(user, null, video)).isNull();
             when(model.vision(anyString(), anyList())).thenReturn("{\"sets\":[]}", "invalid", """
                     {"sets":[{"exercise":"back_squat","name":"深蹲","start":0,"end":3,"view":"side"}]}
-                    """, "{\"repsSeen\":null}", "{\"summary\":\"测试\",\"moments\":[]}",
+                    """).thenAnswer(call -> {
+                        counting.countDown();
+                        release.await(30, TimeUnit.SECONDS);
+                        return "{\"repsSeen\":null}";
+                    }).thenReturn( "{\"summary\":\"测试\",\"moments\":[]}",
                     "{\"summary\":\"测试\",\"limitations\":\"未测量\"}");
             String body = "{\"mediaId\":" + video + "}";
             mvc.perform(post(api).contentType("application/json").content(body)).andExpect(status().isUnauthorized());
@@ -68,8 +80,34 @@ class FitnessIntegrationTest {
             long id = json.readTree(response.getContentAsByteArray()).path("taskId").asLong();
             mvc.perform(post(api).sessionAttr("userId", user).contentType("application/json").content(body))
                     .andExpect(jsonPath("$.taskId").value(id));
+            assertThat(counting.await(30, TimeUnit.SECONDS)).isTrue();
+            String action = api + "/" + id;
+            mvc.perform(post(action + "/pause")).andExpect(status().isUnauthorized());
+            mvc.perform(post(action + "/pause").sessionAttr("userId", user+1)).andExpect(status().isNotFound());
+            mvc.perform(post(action + "/pause").sessionAttr("userId", user))
+                    .andExpect(jsonPath("$.status").value("PAUSED"));
+            mvc.perform(post(action + "/resume").sessionAttr("userId", user)).andExpect(status().isConflict());
+            String discarded = "fitness/tmp/" + id + "/" + UUID.randomUUID() + ".jpg";
+            files.put(discarded, new java.io.ByteArrayInputStream(new byte[]{1}), 1);
+            release.countDown();
+            await().until(() -> tasks.find(user, id, null).progress() == 70);
+            var snapshot = json.readTree(tasks.checkpoint(id));
+            assertThat(snapshot.path("nextNode").asText()).isEqualTo("MOTION_MEASURE");
+            String frame = snapshot.at("/sheets/S1/0").asText();
+            assertThat(files.exists(frame)).isTrue();
+            await().until(() -> {
+                consumer.cleanIdleTasks();
+                return db.queryForObject("SELECT cleanup_at IS NULL FROM fitness_analysis_task WHERE id=?", Boolean.class, id);
+            });
+            assertThat(files.exists(frame)).isTrue();
+            assertThat(files.exists(discarded)).isFalse();
+            assertThat(json.readTree(tasks.checkpoint(id))).isEqualTo(snapshot);
+            mvc.perform(post(action + "/resume").sessionAttr("userId", user+1)).andExpect(status().isNotFound());
+            await().until(() -> mvc.perform(post(action + "/resume").sessionAttr("userId", user))
+                    .andReturn().getResponse().getStatus() == 200);
             await().atMost(3, TimeUnit.MINUTES).until(() -> tasks.find(user, id, null).status().matches("SUCCESS|FAILED"));
             assertThat(tasks.find(user, id, null).errorMessage()).isNull();
+            await().until(() -> !files.exists(frame));
             mvc.perform(get(api + "/latest").param("mediaId", String.valueOf(video)).sessionAttr("userId", user))
                     .andExpect(jsonPath("$.taskId").value(id)).andExpect(jsonPath("$.downloadable").value(true));
             String url = api + "/" + id + "/report";
@@ -77,14 +115,16 @@ class FitnessIntegrationTest {
             mvc.perform(get(url).sessionAttr("userId", user)).andExpect(status().isOk())
                     .andExpect(content().string(org.hamcrest.Matchers.containsString("杠铃后蹲")));
         } finally {
+            release.countDown();
             for (String report : db.queryForList("SELECT report_object_key FROM fitness_analysis_task WHERE user_id=? AND report_object_key IS NOT NULL", String.class, user)) {
                 files.remove(report);
             }
             files.remove(key);
             db.update("DELETE FROM media_files WHERE user_id=?", user);
             // 应用账号无删除用户权限。仅清理本地集成测试新建的禁用账号。
-            try (var connection = java.sql.DriverManager.getConnection(
-                    "jdbc:postgresql://localhost:5432/fitagent", "fitagent", testAdminPassword);
+            try (var local = db.getDataSource().getConnection();
+                 var connection = java.sql.DriverManager.getConnection(
+                    local.getMetaData().getURL(), "fitagent", testAdminPassword);
                  var delete = connection.prepareStatement("DELETE FROM app_user WHERE id=? AND username=? AND password_hash='disabled'")) {
                 delete.setLong(1, user);
                 delete.setString(2, username);
