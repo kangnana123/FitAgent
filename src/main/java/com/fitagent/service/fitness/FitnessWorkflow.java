@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.*;
 import com.fitagent.mapper.*;
+import com.fitagent.service.llm.LlmProviderException;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -49,11 +50,20 @@ public class FitnessWorkflow {
 
     static class Failure extends RuntimeException {
         final boolean permanent;
+        final boolean automaticRetry;
 
         /** 仅传递可展示的错误信息。 */
         Failure(String message, boolean permanent) {
             super(message);
             this.permanent = permanent;
+            this.automaticRetry = !permanent;
+        }
+
+        /** 模型已结束本轮重试，保留检查点等待用户手动恢复。 */
+        Failure(LlmProviderException provider) {
+            super(provider.getMessage(), provider);
+            this.permanent = false;
+            this.automaticRetry = false;
         }
     }
 
@@ -197,6 +207,7 @@ public class FitnessWorkflow {
         } catch (Exception ex) {
             LoggerFactory.getLogger(getClass()).warn("分析任务 {} 失败 {}", id, ex.getClass().getSimpleName());
             if (ex instanceof Failure known) throw known;
+            if (ex instanceof LlmProviderException provider) throw new Failure(provider);
             throw new Failure(failure, false);
         }
     }

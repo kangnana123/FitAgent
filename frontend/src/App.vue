@@ -79,7 +79,7 @@ async function submit() {
     <VideoUpload v-else-if="uploading" :user-id="userId" @back="uploading = false" @expired="expired" />
     <section v-else-if="signedIn">
       <h1>欢迎回来，{{ signedIn }}</h1>
-      <button @click="chatting = true">正常对话<small>单轮提问，实时查看回答 →</small></button>
+      <button @click="chatting = true">正常对话<small>流式回答，支持私人知识库检索 →</small></button>
       <button @click="uploading = true">健身视频分析<small>上传训练视频，支持断点续传 →</small></button>
     </section>
     <form v-else @submit.prevent="submit">

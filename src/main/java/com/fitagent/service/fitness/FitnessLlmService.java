@@ -69,7 +69,7 @@ public class FitnessLlmService {
                 && m.path("evidence").isTextual());
     }
 
-    /** 限制拼图来源，结构不合法时重试一次。 */
+    /** 限制拼图来源，结构校验失败和上游故障共用模型重试次数。 */
     public ObjectNode ask(String type, String data, List<String> keys, Predicate<JsonNode> valid) throws Exception {
         List<String> images = new ArrayList<>();
         for (String key : keys) {
@@ -77,15 +77,14 @@ public class FitnessLlmService {
             files.copyObjectTo(key, out);
             images.add(Base64.getEncoder().encodeToString(out.toByteArray()));
         }
-        for (int attempt = 0; attempt < 2; attempt++) {
-            String answer = model.vision(prompts.get(type) + "\n输入数据：" + data, images);
+        return model.vision(prompts.get(type) + "\n输入数据：" + data, images, answer -> {
             try {
                 JsonNode node = json.readTree(answer.strip().replaceFirst("^```(json)?", "").replaceFirst("```$", ""));
                 if (node instanceof ObjectNode result && valid.test(node)) return result;
             } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
                 // 不记录包含图片相关信息的模型原文。
             }
-        }
-        throw new IOException("invalid model response");
+            return null;
+        });
     }
 }

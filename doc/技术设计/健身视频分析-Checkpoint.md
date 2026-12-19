@@ -69,7 +69,9 @@ RECOGNIZE 对应现有 recognize 方法。FRAMES 和 SETS 仍可作为展示进�
 
 **重启恢复。** 单实例开始消费前，调用 [FitnessAnalysisMapper.recover](../../src/main/java/com/fitagent/mapper/FitnessAnalysisMapper.java) 将遗留 RUNNING 改为 PENDING，保留 PAUSED，补投全部 PENDING。多实例不能直接扫描重置其他实例的运行中任务。
 
-**重试计数。** attempts 只统计本轮成功写入的临时分析失败，达到 3 次后停止自动重试。暂停、继续、补投和投递失败不加计数。只有 FAILED 且 current_stage 为 RETRYABLE 才能手动重试，重试后重新计数。数据库或锁暂时不可用时由 MQ 按自身策略重投。首次增加 checkpoint_json 时，旧版 RUNNING 的领取次数扣除尚未完成的一次，旧版 PENDING 保留已有失败次数。重复执行迁移不会再次扣减。
+**模型故障。** 每次视觉调用将响应格式校验和上游请求合并计算，首次调用后最多自动重试 3 次。模型拒绝请求或重试耗尽后，消费者直接将任务置为 FAILED 和 RETRYABLE，记录用户可见的错误并保留检查点。该故障不再触发 MQ 自动重试。用户可从上次进度手动重试。
+
+**其他故障的重试计数。** attempts 只统计本轮成功写入的临时分析失败，达到 3 次后停止自动重试。暂停、继续、补投和投递失败不加计数。只有 FAILED 且 current_stage 为 RETRYABLE 才能手动重试，重试后重新计数。数据库或锁暂时不可用时由 MQ 按自身策略重投。首次增加 checkpoint_json 时，旧版 RUNNING 的领取次数扣除尚未完成的一次，旧版 PENDING 保留已有失败次数。重复执行迁移不会再次扣减。
 
 ## 5. 接口与并发控制
 

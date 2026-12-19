@@ -32,8 +32,24 @@ services:
       - "${FITAGENT_MQ_HOST:?}:${FITAGENT_MQ_BROKER_PORT:?}:${FITAGENT_MQ_BROKER_PORT:?}"
     volumes:
       - mqdata:/home/rocketmq/store
+  elasticsearch:
+    image: ${FITAGENT_ES_IMAGE:?}
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "127.0.0.1:${FITAGENT_ES_PORT:?}:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
   postgres:
-    image: postgres:17-alpine
+    build: ./docker/postgres
+    image: fitagent-postgres:17-vector
     environment:
       POSTGRES_DB: fitagent
       POSTGRES_USER: fitagent
@@ -81,6 +97,7 @@ services:
     volumes:
       - miniodata:/data
 volumes:
+  esdata:
   miniodata:
   redisdata:
   pgdata:

@@ -12,3 +12,5 @@ dist/
 __pycache__/
 fitness-analysis-service/weights/
 fitness-analysis-service/.runtime/
+
+.backups/

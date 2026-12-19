@@ -5,13 +5,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fitagent.service.chat.*;
 import com.fitagent.controller.ChatController;
 import com.fitagent.mapper.MemoryMapper;
+import com.fitagent.mapper.RedisMemoryMapper;
 import com.fitagent.service.memory.ShortTermMemory;
 import com.fitagent.service.memory.MemoryService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
+import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
+import org.springframework.context.annotation.Import;
 import com.fitagent.MemoryTestSupport;
 import com.fitagent.config.MemoryConfig;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -28,7 +34,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest
+@JdbcTest(properties = "spring.sql.init.mode=never")
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@ImportAutoConfiguration({RedisAutoConfiguration.class, JacksonAutoConfiguration.class})
+@Import({MemoryConfig.class, LlmConfig.class, MemoryMapper.class, RedisMemoryMapper.class, ShortTermMemory.class})
 @Transactional
 @EnabledIfSystemProperty(named = "memory.integration", matches = "true")
 class ChatStreamIntegrationTest extends MemoryTestSupport {
@@ -77,9 +86,10 @@ class ChatStreamIntegrationTest extends MemoryTestSupport {
         server.start();
         URI endpoint = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         var local = new LlmConfig(endpoint, config.model, UUID.randomUUID().toString(),
-                config.connectTimeoutMs, config.readTimeoutMs);
+                config.connectTimeoutMs, config.readTimeoutMs, config.maxConcurrency, config.permitTimeoutMs,
+                config.maxRetries, config.retryInitialDelayMs);
         var chat = new ChatApplicationService(history, preferences, writer,
-                new ChatContextBuilder(mock(LlmService.class), memory));
+                new ChatContextBuilder(mock(LlmService.class), memory), mock(com.fitagent.service.rag.RagService.class));
         var llm = new LlmService(json, local, "", "", "", config.connectTimeoutMs, config.readTimeoutMs);
         var controller = new ChatController(json, llm, chat, mock(AiRateLimitService.class));
         var body = controller.stream(json.createObjectNode().put("message", "场馆周一闭馆"), request).getBody();

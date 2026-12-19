@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.*;
 import java.net.HttpURLConnection;
+import java.net.ProtocolException;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -14,11 +17,15 @@ public final class ModelStream implements AutoCloseable {
     private final ObjectMapper json;
     private final HttpURLConnection connection;
     private final BufferedReader reader;
+    private final Runnable releasePermit;
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private String first;
 
     /** 发起模型流式请求并检查上游 HTTP 状态。 */
-    ModelStream(ObjectMapper json, LlmConfig config, List<?> messages) throws IOException {
-        if (config.apiKey.isBlank()) throw new IOException();
+    ModelStream(ObjectMapper json, LlmConfig config, List<?> messages, Runnable releasePermit) throws IOException {
+        if (config.apiKey.isBlank()) throw new ProtocolException();
         this.json = json;
+        this.releasePermit = releasePermit;
         connection = (HttpURLConnection) config.url.toURL().openConnection();
         try {
             connection.setConnectTimeout(config.connectTimeoutMs);
@@ -37,9 +44,15 @@ public final class ModelStream implements AutoCloseable {
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(body);
             }
-            if (connection.getResponseCode() != 200) throw new IOException();
+            int status = connection.getResponseCode();
+            if (status == 408 || status == 504) throw new SocketTimeoutException();
+            if (status == 429 || status >= 500 || status == -1) throw new IOException();
+            if (status != 200) throw new ProtocolException();
             reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), UTF_8.newDecoder()));
-        } catch (IOException | RuntimeException e) {
+            // 首段交给调用方之前仍可安全重试，交付后绝不重放已输出的内容。
+            first = readContent();
+            if (first == null) throw new EOFException();
+        } catch (IOException | RuntimeException | Error e) {
             connection.disconnect();
             throw e;
         }
@@ -48,6 +61,14 @@ public final class ModelStream implements AutoCloseable {
     // Only an explicit [DONE] terminates a successful stream.
     /** 读取下一个非空文本片段，仅在收到 [DONE] 时返回空值。 */
     public String next() throws IOException {
+        if (first == null) return readContent();
+        String content = first;
+        first = null;
+        return content;
+    }
+
+    /** 跳过非文本事件，解析模型的下一段有效输出。 */
+    private String readContent() throws IOException {
         while (true) {
             String data = readEvent();
             if ("[DONE]".equals(data)) return null;
@@ -81,13 +102,18 @@ public final class ModelStream implements AutoCloseable {
         throw new EOFException();
     }
 
-    /** 关闭响应读取器并释放上游连接。 */
+    /** 关闭响应读取器和上游连接，正常关闭与异步清理并发时只归还一次许可证。 */
     @Override
     public void close() throws IOException {
+        if (!closed.compareAndSet(false, true)) return;
         try {
-            reader.close();
+            try {
+                reader.close();
+            } finally {
+                connection.disconnect();
+            }
         } finally {
-            connection.disconnect();
+            releasePermit.run();
         }
     }
 }

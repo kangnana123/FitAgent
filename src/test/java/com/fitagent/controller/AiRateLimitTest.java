@@ -5,6 +5,7 @@ import com.fitagent.config.AiRateLimitConfig;
 import com.fitagent.mapper.RedisRateLimitMapper;
 import com.fitagent.service.chat.ChatApplicationService;
 import com.fitagent.service.llm.AiRateLimitService;
+import com.fitagent.service.llm.LlmBusyException;
 import com.fitagent.service.llm.LlmService;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -73,5 +74,22 @@ class AiRateLimitTest {
                     .andExpect(jsonPath("$.code").value("RATE_LIMIT_UNAVAILABLE"));
         }
         verifyNoInteractions(chat, model);
+    }
+
+    /** 通过频率校验后模型繁忙，返回独立的 503 错误且不会重复扣费或归档回答。 */
+    @Test
+    void busyModelRejectsBeforeStreaming() throws Exception {
+        when(buckets.acquire(9L, config)).thenReturn(0L);
+        when(model.openStream(anyList())).thenThrow(new LlmBusyException());
+        mvc.perform(post("/api/chat/stream").sessionAttr("userId", 9L)
+                        .contentType(APPLICATION_JSON).content("{\"message\":\"test\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(request().asyncNotStarted())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("LLM_BUSY"))
+                .andExpect(jsonPath("$.message").value("模型繁忙，请稍后重试"));
+        verify(buckets).acquire(9L, config);
+        verify(chat).prepare("test");
+        verify(chat, never()).complete(anyString(), anyString());
     }
 }

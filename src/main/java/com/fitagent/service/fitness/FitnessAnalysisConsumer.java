@@ -90,7 +90,7 @@ public class FitnessAnalysisConsumer implements RocketMQListener<Message>, Rocke
         try {
             workflow.run(id, key);
         } catch (FitnessWorkflow.Failure failure) {
-            if (!failure.permanent && attempt < MAX_ATTEMPTS && tasks.retry(id)) throw failure;
+            if (failure.automaticRetry && attempt < MAX_ATTEMPTS && tasks.retry(id)) throw failure;
             if (tasks.fail(id, failure.getMessage(), failure.permanent)) {
                 if (failure.permanent) workflow.cleanup(id);
                 producer.dead(id);

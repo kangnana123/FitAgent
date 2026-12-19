@@ -1,6 +1,7 @@
 package com.fitagent.service.fitness;
 
 import com.fitagent.mapper.FitnessAnalysisMapper;
+import com.fitagent.service.llm.LlmProviderException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.redisson.api.RLock;
@@ -98,6 +99,19 @@ class FitnessAnalysisConsumerTest {
         consumer.onMessage(message);
         verify(tasks).fail(1, "无效", true);
         verify(tasks, never()).retry(1);
+        verify(producer).dead(1);
+    }
+
+    /** 模型已用尽重试次数时直接通知用户，保留检查点且不触发 MQ 自动重投。 */
+    @Test
+    void providerFailureRequiresManualRetry() {
+        var provider = new LlmProviderException(3, new java.io.IOException());
+        when(tasks.fail(1, provider.getMessage(), false)).thenReturn(true);
+        doThrow(new FitnessWorkflow.Failure(provider)).when(workflow).run(1, "key");
+        consumer.onMessage(message);
+        verify(tasks, never()).retry(1);
+        verify(tasks).fail(1, provider.getMessage(), false);
+        verify(workflow, never()).cleanup(1);
         verify(producer).dead(1);
     }
 

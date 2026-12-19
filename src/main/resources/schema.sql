@@ -91,3 +91,40 @@ CREATE UNIQUE INDEX IF NOT EXISTS fitness_active_content_v2 ON fitness_analysis_
     WHERE status IN ('PENDING','RUNNING','PAUSED');
 DROP INDEX IF EXISTS fitness_active_content;
 CREATE INDEX IF NOT EXISTS fitness_content_history ON fitness_analysis_task(user_id,content_md5,id DESC);
+
+-- PostgreSQL 是私人知识库的权威数据源，扩展由数据库管理员预先启用。
+CREATE TABLE IF NOT EXISTS rag_document (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES app_user(id),
+    filename text NOT NULL,
+    content_hash char(64),
+    content text NOT NULL,
+    chunk_count integer NOT NULL,
+    es_status text NOT NULL DEFAULT 'PENDING',
+    vector_status text NOT NULL DEFAULT 'DISABLED',
+    vector_model text,
+    cleanup_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(user_id, content_hash)
+);
+CREATE INDEX IF NOT EXISTS rag_owner ON rag_document(user_id, id DESC) WHERE cleanup_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS rag_chunk (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    document_id bigint NOT NULL REFERENCES rag_document(id) ON DELETE CASCADE,
+    ordinal integer NOT NULL,
+    page integer,
+    content text NOT NULL,
+    embedding vector,
+    embedding_model text,
+    UNIQUE(document_id, ordinal)
+);
+
+CREATE TABLE IF NOT EXISTS rag_chat_history (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES app_user(id),
+    question text NOT NULL,
+    answer text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rag_history_owner ON rag_chat_history(user_id, id DESC);

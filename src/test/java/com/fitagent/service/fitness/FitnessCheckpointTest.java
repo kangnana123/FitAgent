@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fitagent.mapper.FitnessAnalysisMapper;
 import com.fitagent.mapper.MinioMapper;
+import com.fitagent.service.llm.LlmBusyException;
+import com.fitagent.service.llm.LlmProviderException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -77,6 +79,37 @@ class FitnessCheckpointTest {
                    "repsSeen":null,"measurement":{"id":"S1","measured":false,"n":0},
                    "review":{"summary":"评估","moments":[]}}]}
                 """.formatted(node));
+    }
+
+    /** 模型繁忙属于临时失败，可从同一检查点重试且不提前推进进度。 */
+    @Test
+    void busyModelKeepsReviewCheckpoint() throws Exception {
+        when(tasks.checkpoint(7)).thenReturn(snapshot("REVIEW").toString());
+        when(tasks.stage(eq(7L), anyString(), anyString(), anyInt())).thenReturn(true);
+        when(files.exists(anyString())).thenReturn(true);
+        when(model.review(any(), eq(SELECTED))).thenThrow(new LlmBusyException())
+                .thenReturn((ObjectNode) snapshot("REPORT").at("/sets/0/review"));
+        var failure = catchThrowableOfType(FitnessWorkflow.Failure.class, () -> workflow.run(7, "video"));
+        assertThat(failure.permanent).isFalse();
+        verify(tasks, never()).saveCheckpoint(anyLong(), anyString(), anyInt());
+        workflow.run(7, "video");
+        verify(tasks).saveCheckpoint(eq(7L), contains("REPORT"), eq(95));
+        verifyNoInteractions(api);
+    }
+
+    /** 供应商失败信息传回任务状态，等待手动恢复当前节点。 */
+    @Test
+    void providerFailurePreservesProgress() throws Exception {
+        when(tasks.checkpoint(7)).thenReturn(snapshot("REVIEW").toString());
+        when(tasks.stage(eq(7L), anyString(), anyString(), anyInt())).thenReturn(true);
+        when(files.exists(anyString())).thenReturn(true);
+        var provider = new LlmProviderException(3, new IOException());
+        when(model.review(any(), eq(SELECTED))).thenThrow(provider);
+        var failure = catchThrowableOfType(FitnessWorkflow.Failure.class, () -> workflow.run(7, "video"));
+        assertThat(failure.permanent).isFalse();
+        assertThat(failure.automaticRetry).isFalse();
+        assertThat(failure).hasMessage(provider.getMessage());
+        verify(tasks, never()).saveCheckpoint(anyLong(), anyString(), anyInt());
     }
 
     /** COUNT 全量计次，存档只留下首尾拼图。 */

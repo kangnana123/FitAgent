@@ -14,13 +14,19 @@
 
 - 模型请求完整地址（含接口路径）、默认模型、连接和读取超时等可配置参数统一写入项目根目录的 `.env`，由后端读取。禁止在 Java、前端或 YAML 中硬编码这些值或设置重复的默认值。
 - 新增模型配置时，同步更新 `.env` 和本节的配置说明。密钥仅在本地 `.env` 中填写，不带 `Bearer ` 前缀，不写入文档、仓库或日志。
-- 本地开发默认配置如下，两个超时参数的单位均为毫秒。修改后重启后端生效。
+- 本地开发默认配置如下，连接、读取和等待许可证的超时单位均为毫秒。并发上限和许可证等待时间必须为正整数。修改后重启后端生效。
+- 每个 Java 实例内，聊天、视频视觉分析、用户偏好提取和长期记忆分类共用一个公平信号量。每次模型调用单独申请许可证，关闭流时归还。独立的 Embedding 请求不占用许可证。
+- 模型首次调用失败后最多重试 3 次，次数可设为 0 至 3。首次退避时间为正整数毫秒，后续逐次翻倍。等待时归还许可证，已输出内容的聊天不自动重放。视频格式校验和上游故障共用重试次数，耗尽后仅允许手动重试。
 
 ```dotenv
 FITAGENT_LLM_URL=http://127.0.0.1:3425/v1/chat/completions
 FITAGENT_LLM_MODEL=codex/gpt-6.3-astra
 FITAGENT_LLM_CONNECT_TIMEOUT_MS=5000
 FITAGENT_LLM_READ_TIMEOUT_MS=60000
+FITAGENT_LLM_MAX_CONCURRENCY=5
+FITAGENT_LLM_PERMIT_TIMEOUT_MS=3000
+FITAGENT_LLM_MAX_RETRIES=3
+FITAGENT_LLM_RETRY_INITIAL_DELAY_MS=1000
 FITAGENT_LLM_API_KEY=
 ```
 
@@ -65,3 +71,23 @@ FITAGENT_FITNESS_WEIGHTS_DIR=weights
 ```
 
 FITAGENT_FITNESS_SERVICE_TOKEN 为 Java 和 FastAPI 之间的私有调用令牌，仅在本地 .env 中设置，不打印到日志。
+
+### 私人知识库 RAG 配置
+
+根目录 `.env` 维护切片、检索和 Elasticsearch 参数，修改后重启后端。切片按 Unicode 码点计数，重叠长度必须小于窗口长度。RRF 常数和 Top-K 为正整数，相似度为余弦相似度，连接及读取超时单位为毫秒。
+
+```dotenv
+FITAGENT_RAG_CHUNK_SIZE=200
+FITAGENT_RAG_CHUNK_OVERLAP=50
+FITAGENT_RAG_TOP_K=3
+FITAGENT_RAG_RRF_K=60
+FITAGENT_RAG_MIN_SIMILARITY=0.5
+FITAGENT_ES_IMAGE=elasticsearch:8.17.0
+FITAGENT_ES_URL=http://127.0.0.1:19200
+FITAGENT_ES_PORT=19200
+FITAGENT_ES_RAG_INDEX=fitagent_rag_chunks
+FITAGENT_ES_CONNECT_TIMEOUT_MS=3000
+FITAGENT_ES_READ_TIMEOUT_MS=5000
+```
+
+复用“记忆向量模型配置”中的 FITAGENT_EMBEDDING_*，地址或模型为空时仅启用关键词索引。配置模型后重启自动补建，切换模型需更新模型名。私人问答只使用登录账号的 rag_chat_history，禁止写入共享聊天历史、偏好或长期记忆。仅索引用户上传的文档。

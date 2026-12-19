@@ -57,14 +57,14 @@ class FitnessIntegrationTest {
             files.put(key, input, Files.size(path));
             long video = media.save(user, "sample.mp4", key, Files.size(path), "0".repeat(32)).id();
             assertThat(tasks.find(user, null, video)).isNull();
-            when(model.vision(anyString(), anyList())).thenReturn("{\"sets\":[]}", "invalid", """
+            when(model.vision(anyString(), anyList(), any())).thenReturn(json.readTree("{\"sets\":[]}"), json.readTree("""
                     {"sets":[{"exercise":"back_squat","name":"深蹲","start":0,"end":3,"view":"side"}]}
-                    """).thenAnswer(call -> {
+                    """)).thenAnswer(call -> {
                         counting.countDown();
                         release.await(30, TimeUnit.SECONDS);
-                        return "{\"repsSeen\":null}";
-                    }).thenReturn( "{\"summary\":\"测试\",\"moments\":[]}",
-                    "{\"summary\":\"测试\",\"limitations\":\"未测量\"}");
+                        return json.readTree("{\"repsSeen\":null}");
+                    }).thenReturn(json.readTree("{\"summary\":\"测试\",\"moments\":[]}"),
+                    json.readTree("{\"summary\":\"测试\",\"limitations\":\"未测量\"}"));
             String body = "{\"mediaId\":" + video + "}";
             mvc.perform(post(api).contentType("application/json").content(body)).andExpect(status().isUnauthorized());
             mvc.perform(post(api).sessionAttr("userId", user+1).contentType("application/json").content(body))
